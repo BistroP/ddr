@@ -48,7 +48,8 @@ Two chips, two different programming paths (details in [docs/SETUP.md](docs/SETU
 | `buckler/CHEATSHEET.md` | What the nRF SDK boilerplate in these apps means. |
 | `esp32/robot_radio/` | ESP32 (Arduino) radio sketch: the unused fallback. |
 | `buckler-blink/` | `paths.txt` (puts the compiler and J-Link on your PATH) and `mergehex.py`. |
-| `docs/` | Setup, how it works, troubleshooting. |
+| `docs/` | Setup, how it works, troubleshooting, and a [pins cheat sheet](docs/PINS.md). |
+| `reference/` | A read-only snapshot of the course's Buckler code (`hello_world`, display, Bluetooth examples, pin names) to look things up in. Not buildable: see [reference/README.md](reference/README.md). |
 
 ## Quick start
 

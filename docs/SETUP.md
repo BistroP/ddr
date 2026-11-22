@@ -25,21 +25,74 @@ Update later with `git pull` in `~/eecs149-ddr`.
 
 ## 2. Install the tools
 
-| Tool | Used for | Version we used |
-|---|---|---|
-| Arm GNU toolchain (`arm-none-eabi-gcc`) | building both chips | 15.3.rel2 |
-| OpenOCD | flashing the MSP432 | 0.12.0 (`brew install openocd`) |
-| SEGGER J-Link software | flashing the nRF DK | V9.x, installed in `/Applications/SEGGER/JLink` |
-| Python 3 | `buckler-blink/mergehex.py` | any |
+Everything you have to download, in the order to do it. Sizes are what they take on disk on our
+machines.
 
-We unpacked the Arm toolchain into `~/tools/`. If yours is somewhere else, edit
-`buckler-blink/paths.txt`. Then, **in every new terminal**:
+| # | What | Why | Size | Where from |
+|---|---|---|---|---|
+| 1 | **Xcode command line tools** | `make`, `git`, `python3` | about 1 GB | `xcode-select --install` |
+| 2 | **Homebrew** | to install OpenOCD | small | <https://brew.sh> |
+| 3 | **Arm GNU Toolchain**, target `arm-none-eabi`, macOS hosted (we used **15.3.rel2**, Apple silicon) | the compiler for both chips | 1.0 GB | <https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads> |
+| 4 | **OpenOCD** (we used 0.12.0) | flashing the MSP432 | 10 MB | `brew install open-ocd` |
+| 5 | **SEGGER J-Link Software and Documentation Pack** (we used V9.94) | flashing the nRF DK | 115 MB | <https://www.segger.com/downloads/jlink/> |
+| 6 | **The course repo** | the nRF SDK and the Buckler libraries our apps build against | 1.2 GB (500 MB of it is the Nordic SDK) | `git clone --recursive https://github.com/lab11/buckler.git` (step 1 above) |
+
+Nothing else is needed for the robot. In particular:
+
+- **The TI and CMSIS headers, startup file and linker script are already in `msp432/vendor/`.**
+  No TI Code Composer Studio and no MSP432 SDK download.
+- **No extra USB drivers** on macOS for the LaunchPad's XDS110 probe or the nRF DK's J-Link.
+- **Optional, only for the ESP32 fallback** (not used now): the Arduino IDE and the
+  "esp32 by Espressif Systems" board package.
+
+Check it worked:
+
+```bash
+source ~/eecs149-ddr/buckler-blink/paths.txt
+arm-none-eabi-gcc --version | head -1      # Arm GNU Toolchain 15.3.Rel2 ... 15.3.1
+openocd --version 2>&1 | head -1           # Open On-Chip Debugger 0.12.0
+JLinkExe -NoGui 1 -CommandFile /dev/null 2>&1 | head -1   # SEGGER J-Link Commander V9.94 ...
+```
+
+`buckler-blink/paths.txt` finds the compiler by itself in the two places it normally ends up:
+`~/tools/` (if you unpacked the `.tar.xz` from the Arm website there) or
+`/Applications/ArmGNUToolchain/` (if you used the `.pkg` installer). If it is somewhere else, the
+script tells you it could not find it, and you add one `export PATH=".../bin:$PATH"` line to the
+file. Intel Mac: download the x86_64 build of the toolchain (the script finds it either way). Then,
+**in every new terminal**:
 
 ```bash
 source ~/eecs149-ddr/buckler-blink/paths.txt
 ```
 
 (It must be `source`d. Running the file does not change your terminal.)
+
+### What OpenOCD and J-Link do
+
+Compiling makes a program file; something still has to copy it into the chip. Each chip has its
+own probe on the board, so each uses a different tool:
+
+| Chip | Probe on the board | Tool | Used by |
+|---|---|---|---|
+| MSP432 (robot) | the LaunchPad's XDS110 | **OpenOCD** | `make flash` in `msp432/drive` |
+| nRF52832 (Buckler) | the nRF DK's J-Link | **SEGGER J-Link** (`JLinkExe`) | `make flash` in `buckler/*` |
+
+OpenOCD needs no configuration of its own: the LaunchPad board file
+(`board/ti_msp432_launchpad.cfg`) ships with it, and `msp432/drive/Makefile` already points at it.
+The only setup is that your terminal can find `openocd`. Homebrew installs it into
+`/opt/homebrew/bin` (Apple silicon) or `/usr/local/bin` (Intel). `paths.txt` adds that folder if
+your shell does not have it, and warns you if OpenOCD is not installed at all.
+
+A harmless first test once everything is installed: plug into the LaunchPad's USB, switch the
+chassis on, and flash the `hello` app (it does not move the robot):
+
+```bash
+cd ~/eecs149-ddr/msp432/drive && make APP=hello flash
+```
+
+OpenOCD should print `** Programming Finished **` and `** Verified OK **`, and the LaunchPad's
+red LED (P1.0) then toggles once a second. If the Buckler is wired and flashed, its display shows
+the `HELLO n` lines.
 
 ## 3. Flash the MSP432 (the robot's brain)
 

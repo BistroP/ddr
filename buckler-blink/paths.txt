@@ -1,9 +1,32 @@
 # Use in each new terminal before running make or JLinkExe:
 #   source ~/eecs149-ddr/buckler-blink/paths.txt
 # ("source" is required. Running the file any other way will not change your terminal.)
+# Works in zsh and bash.
 
-# Arm compiler (gcc, objcopy, ...)
-export PATH="$HOME/tools/arm-gnu-toolchain-15.3.rel2/arm-gnu-toolchain-15.3.rel2-darwin-arm64-arm-none-eabi/bin:$PATH"
+# Arm compiler (arm-none-eabi-gcc, objcopy, ...). Looks in the two places it normally ends up:
+#   ~/tools/...                    if you unpacked the .tar.xz from the Arm website there
+#   /Applications/ArmGNUToolchain/ if you used the .pkg installer
+# The first compiler it finds is used. If yours is somewhere else, add a line like
+#   export PATH="/your/folder/with/arm-none-eabi-gcc:$PATH"
+_arm_gcc="$(find "$HOME/tools" /Applications/ArmGNUToolchain -maxdepth 4 -name arm-none-eabi-gcc -type f 2>/dev/null | sort | tail -1)"
+if [ -n "$_arm_gcc" ]; then
+  export PATH="$(dirname "$_arm_gcc"):$PATH"
+else
+  echo "paths.txt: arm-none-eabi-gcc not found. Install the Arm GNU Toolchain (docs/SETUP.md) or add its bin folder to PATH here." >&2
+fi
+unset _arm_gcc
+
+# OpenOCD (flashes the MSP432). `brew install open-ocd` puts it in Homebrew's folder; if your
+# shell does not already have that folder on PATH, add it here.
+if ! command -v openocd >/dev/null 2>&1; then
+  for _d in /opt/homebrew/bin /usr/local/bin; do
+    if [ -x "$_d/openocd" ]; then export PATH="$_d:$PATH"; break; fi
+  done
+  unset _d
+fi
+if ! command -v openocd >/dev/null 2>&1; then
+  echo "paths.txt: openocd not found. Run: brew install open-ocd" >&2
+fi
 
 # SEGGER J-Link (JLinkExe)
 export PATH="/Applications/SEGGER/JLink:$PATH"
