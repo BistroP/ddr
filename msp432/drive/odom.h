@@ -11,4 +11,3 @@ void odom_update(void);         // read the encoders and update the estimate (ca
 int odom_x_mm(void);
 int odom_y_mm(void);
 int odom_heading_deg(void);     // -180..180
-int odom_distance_mm(void);     // total path length driven since reset (always counts up)

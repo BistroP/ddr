@@ -1,15 +1,23 @@
 # reference/: course code, to read (not to build)
 
-`buckler-course/` is a snapshot of the course's Buckler repo, so you can read the examples
+Three folders are called `buckler`; do not mix them up:
+
+| Folder | What |
+|---|---|
+| `~/buckler` (your home folder) | Your own clone of the course repo. **Our apps build against this.** |
+| `../buckler/` (top of this repo) | **Our** Buckler apps: `coords`, `receiver`, `common`, `serial_hello`. |
+| `reference/buckler/` (here) | A read-only copy of the course code, without the SDK. |
+
+`buckler/` (in this folder) is a snapshot of the course's Buckler repo, so you can read the examples
 without leaving this repo:
 
 - <https://github.com/lab11/buckler> at commit `91bbbba` (2021-09-10), MIT licensed
-  (see `buckler-course/LICENSE`)
+  (see `buckler/LICENSE`)
 - its `software/nrf52x-base` submodule at commit `6ca5df7` (2019-09-26, branch `class`), also MIT
 
 ## Where to look
 
-| Path under `buckler-course/software/` | What |
+| Path under `buckler/software/` | What |
 |---|---|
 | `apps/hello_world/` | The course's hello world (our own link test is `buckler/serial_hello/`). |
 | `apps/display/` | How the display is set up (our apps copy this SPI setup). |

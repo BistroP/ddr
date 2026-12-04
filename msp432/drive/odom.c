@@ -22,14 +22,12 @@
 
 static float x_mm, y_mm;
 static float theta;      // radians, clockwise from +y
-static float dist_mm;
 static int32_t last_left, last_right;
 
 void odom_reset(void) {
   x_mm = 0.0f;
   y_mm = 0.0f;
   theta = 0.0f;
-  dist_mm = 0.0f;
   last_left = encoder_left();
   last_right = encoder_right();
 }
@@ -51,7 +49,6 @@ void odom_update(void) {
   x_mm += d_center * sinf(mid);
   y_mm += d_center * cosf(mid);
   theta += d_theta;
-  dist_mm += fabsf(d_center);
 
   // Keep theta in -pi..pi.
   if (theta > PI_F) {
@@ -74,8 +71,4 @@ int odom_heading_deg(void) {
   if (deg > 180) deg -= 360;
   if (deg < -180) deg += 360;
   return deg;
-}
-
-int odom_distance_mm(void) {
-  return (int)lroundf(dist_mm);
 }
