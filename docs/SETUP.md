@@ -5,23 +5,17 @@ build, but it could not flash the nRF: that needs a udev rule for the J-Link pro
 
 ## 1. Get the code
 
-Clone both repos into the **same parent folder**. The Buckler apps' Makefiles find the course
-library with the relative path `../../../buckler/software`, so the course repo must be a sibling
-of this one's parent. With the default names that is:
-
-```
-~/eecs149-ddr    (this repo)
-~/buckler        (the course repo)
-```
+One repo has all the code: our robot and Buckler programs, plus the course's Buckler code and the
+Nordic SDK they build against (in `buckler/software/`). **You do not need to clone the course
+repo.**
 
 ```bash
 cd ~
 git clone https://github.com/BistroP/ddr.git eecs149-ddr
-git clone --recursive https://github.com/lab11/buckler.git
-git -C buckler submodule update --init      # in case the submodule (nrf52x-base) did not come
 ```
 
-Update later with `git pull` in `~/eecs149-ddr`.
+Update later with `git pull` in `~/eecs149-ddr`. If you cloned this repo before the course code
+moved in, `git pull` is all you need; a separate `~/buckler` clone is no longer used by our apps.
 
 ## 2. Install the tools
 
@@ -35,7 +29,6 @@ machines.
 | 3 | **Arm GNU Toolchain**, target `arm-none-eabi`, macOS hosted (we used **15.3.rel2**, Apple silicon) | the compiler for both chips | 1.0 GB | <https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads> |
 | 4 | **OpenOCD** (we used 0.12.0) | flashing the MSP432 | 10 MB | `brew install open-ocd` |
 | 5 | **SEGGER J-Link Software and Documentation Pack** (we used V9.94) | flashing the nRF DK | 115 MB | <https://www.segger.com/downloads/jlink/> |
-| 6 | **The course repo** | the nRF SDK and the Buckler libraries our apps build against | 1.2 GB (500 MB of it is the Nordic SDK) | `git clone --recursive https://github.com/lab11/buckler.git` (step 1 above) |
 
 Nothing else is needed for the robot. In particular:
 
@@ -152,6 +145,9 @@ cd ~/eecs149-ddr/buckler/receiver    # a robot that only receives and displays
 make flash
 ```
 
+The course examples, including `hello_world`, are in `buckler/software/apps/`; flash them the
+same way. Flashing an app replaces whatever app was on the DK.
+
 Settings in `buckler/coords/main.c`:
 
 | Setting | Meaning |
@@ -173,7 +169,7 @@ both of our DKs. `make flash` cannot fix it. Restore the SoftDevice and the app 
 ```bash
 source ~/eecs149-ddr/buckler-blink/paths.txt
 cd ~/eecs149-ddr/buckler/coords && make                     # build the app first
-SD=$(find ~/buckler -name "s132_nrf52_6.1.1_softdevice.hex" | head -1)
+SD=$(find ~/eecs149-ddr/buckler/software -name "s132_nrf52_6.1.1_softdevice.hex" | head -1)
 python3 ~/eecs149-ddr/buckler-blink/mergehex.py "$SD" _build/coords_sdk15_s132.hex /tmp/merged.hex
 
 # Optional but wise: back up the whole chip first (this restore ERASES it).

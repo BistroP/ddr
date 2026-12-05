@@ -8,14 +8,14 @@ version we build against (nRF5 SDK 15.3.0).
 The SDK on this machine has no docs folder and no examples folder. The best local docs are the
 comments in the header files (the macro definitions are readable right there):
 
-| What | File (under `~/buckler/software/nrf52x-base/sdk/nrf5_sdk_15.3.0/`) |
+| What | File (under `buckler/software/nrf52x-base/sdk/nrf5_sdk_15.3.0/`) |
 |---|---|
 | Serial port library (`nrf_serial_*`) | `components/libraries/serial/nrf_serial.h` |
 | SPI driver config struct | `modules/nrfx/drivers/include/nrfx_spi.h` |
 | SPI modes and speeds | `modules/nrfx/hal/nrf_spi.h` |
-| Buckler pin names | `~/buckler/software/boards/buckler_revC/buckler.h` |
-| Display functions | `~/buckler/software/libraries/nhd_display/display.h` |
-| Buckler schematic | `~/buckler/hardware/rev_c/buckler.pdf` |
+| Buckler pin names | `buckler/software/boards/buckler_revC/buckler.h` |
+| Display functions | `buckler/software/libraries/nhd_display/display.h` |
+| Buckler schematic | `buckler/hardware/rev_c/buckler.pdf` |
 
 Online: search for "nRF5 SDK v15.3.0" on Nordic's documentation site (sections "Serial interface"
 and "SPI master driver"), and the "nRF52832 Product Specification" for register-level detail.

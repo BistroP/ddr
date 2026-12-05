@@ -46,18 +46,20 @@ Two chips, two different programming paths (details in [docs/SETUP.md](docs/SETU
 | `buckler/common/` | The Bluetooth packet format, shared by both Buckler apps. |
 | `buckler/serial_hello/` | Link test: prints the robot's `HELLO` lines. |
 | `buckler/CHEATSHEET.md` | What the nRF SDK boilerplate in these apps means. |
+| `buckler/software/` | The course's Buckler code and the Nordic SDK our apps build against, including `hello_world` and the examples. See [buckler/README.md](buckler/README.md). |
 | `esp32/robot_radio/` | ESP32 (Arduino) radio sketch: the unused fallback. |
 | `buckler-blink/` | `paths.txt` (puts the compiler and J-Link on your PATH) and `mergehex.py`. |
 | `docs/` | Setup, how it works, troubleshooting, and a [pins cheat sheet](docs/PINS.md). |
-| `reference/` | A read-only snapshot of the course's Buckler code (`hello_world`, display, Bluetooth examples, pin names) to look things up in. Not buildable: see [reference/README.md](reference/README.md). |
 
 ## Quick start
 
 ```bash
 cd ~
 git clone https://github.com/BistroP/ddr.git eecs149-ddr
-git clone --recursive https://github.com/lab11/buckler.git     # the course repo, a SIBLING folder
 ```
+
+That one clone has all the code, including the course's Buckler code and the SDK. No second repo.
+(The first download is large because of the SDK.)
 
 Then install the tools and flash: [docs/SETUP.md](docs/SETUP.md). To understand the code:
 [docs/HOW-IT-WORKS.md](docs/HOW-IT-WORKS.md). When something goes wrong:
@@ -70,6 +72,7 @@ source ~/eecs149-ddr/buckler-blink/paths.txt                            # once p
 cd ~/eecs149-ddr/msp432/drive && make APP=demo flash                    # robot: LaunchPad USB
 cd ~/eecs149-ddr/buckler/coords && make flash                           # driving robot's Buckler: DK USB
 cd ~/eecs149-ddr/buckler/receiver && make flash                         # receiving Buckler: DK USB
+cd ~/eecs149-ddr/buckler/software/apps/hello_world && make flash        # Buckler hello world: DK USB
 ```
 
 ## Working together in git

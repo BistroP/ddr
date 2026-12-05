@@ -1,6 +1,4 @@
 # nRF application makefile for the receiving Buckler (Buckler side).
-# Lives outside the buckler repo, so it points at the repo with relative paths:
-# this folder is ~/eecs149-ddr/buckler/receiver, the repo is ~/buckler.
 PROJECT_NAME = $(shell basename "$(realpath ./)")
 
 # Configurations
@@ -14,8 +12,8 @@ APP_HEADER_PATHS += ../common
 APP_SOURCE_PATHS += .
 APP_SOURCES = $(notdir $(wildcard ./*.c))
 
-# Path to the buckler repo's software folder
-BUCKLER_SW = ../../../buckler/software
+# The course code and SDK, kept in this repo (buckler/software)
+BUCKLER_SW = ../software
 
 # Path to base of nRF52-base repo
 NRF_BASE_DIR = $(BUCKLER_SW)/nrf52x-base/
