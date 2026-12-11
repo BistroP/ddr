@@ -1,0 +1,44 @@
+#VERSION:0.83;
+#TITLE:Goin' Under;
+#SUBTITLE:RSLK Practice;
+#ARTIST:NegaRen;
+#MUSIC:/Songs/StepMania 5/Goin' Under/Goin' Under.ogg;
+#OFFSET:0.000000;
+#BPMS:0.000=210.000;
+#FGCHANGES:0=../announce.lua;
+#NOTEDATA:;
+#STEPSTYPE:dance-single;
+#CHARTNAME:RSLK Practice;
+#DESCRIPTION:Six-tap opening;
+#DIFFICULTY:Beginner;
+#METER:1;
+#NOTES:
+0000,
+0000,
+0000,
+0000,
+0000,
+0000,
+0000,
+0000,
+1000,
+0000,
+0000,
+0000,
+1000,
+0000,
+0000,
+0000,
+0100,
+0000,
+0000,
+0000,
+0001,
+0000,
+0000,
+0000,
+0010,
+0000,
+0000,
+0000,
+1000;
