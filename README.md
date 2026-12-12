@@ -49,7 +49,7 @@ Two chips, two different programming paths (details in [docs/SETUP.md](docs/SETU
 | `buckler/software/` | The course's Buckler code and the Nordic SDK our apps build against, including `hello_world` and the examples. See [buckler/README.md](buckler/README.md). |
 | `esp32/robot_radio/` | ESP32 (Arduino) radio sketch: the unused fallback. |
 | `buckler-blink/` | `paths.txt` (puts the compiler and J-Link on your PATH) and `mergehex.py`. |
-| [149Mania/](149Mania/README.md) | RSLK Practice and Duet charts, live StepMania arrow announcements, and the local receiver for coordinator input. |
+| [149Mania/](149Mania/README.md) | DDRobots for macOS. Play RSLK Practice and Duet in StepMania with the two-robot coordinator, simulated square occupancy or keyboard input. |
 | `docs/` | Setup, how it works, troubleshooting, and a [pins cheat sheet](docs/PINS.md). |
 
 ## Quick start

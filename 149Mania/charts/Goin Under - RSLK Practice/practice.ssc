@@ -5,7 +5,6 @@
 #MUSIC:/Songs/StepMania 5/Goin' Under/Goin' Under.ogg;
 #OFFSET:0.000000;
 #BPMS:0.000=210.000;
-#FGCHANGES:0=../announce.lua;
 #NOTEDATA:;
 #STEPSTYPE:dance-single;
 #CHARTNAME:RSLK Practice;
