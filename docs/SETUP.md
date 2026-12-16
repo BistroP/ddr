@@ -107,7 +107,7 @@ LaunchPad's RESET button (not tried on every board).
 | `enctest` | Wheels not driven. Shows raw encoder counts: spin a wheel by hand. |
 | `encdrive` | Drives straight, then turns, streaming raw counts. Isolates motor/encoder problems. |
 | `wheeltest` | Each wheel, both wheels, backwards, spin, 2 s each. |
-| `square` | An old timed (open-loop) square. Uncalibrated. |
+| `square` | Fast (70% power) square with a 450 degree spin at each corner. Sides are timed; spins use the encoders. Needs lots of space. |
 
 Settings you may need to change are `#define`s at the top of the files:
 

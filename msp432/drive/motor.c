@@ -7,7 +7,7 @@
 #define COUNTS_PER_PERCENT (PWM_PERIOD / 100)
 
 // Safety cap on duty cycle, whatever the caller asks for.
-#define MAX_PERCENT 60
+#define MAX_PERCENT 70
 
 // DIR pin level that makes each wheel turn forward. Both 0 in TI's own driver.
 // If a wheel turns the wrong way in the wheel test, flip that wheel's value here.

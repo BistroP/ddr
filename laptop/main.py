@@ -1,0 +1,244 @@
+#!/usr/bin/env python3
+"""The laptop's main program: it takes in the keyboard, the robot and the distance sensors,
+and judges every press PASS or NP.
+
+    python3 laptop/main.py --usb      robot on the LaunchPad's USB cable
+    python3 laptop/main.py            robot over Bluetooth
+    add --uwb        to take the robot's position from the distance sensors (anchor1 on USB)
+    add --slow 3     to play the song 3 times slower
+
+Keys: arrows = drive to that arrow, c = centre, space = stop, z = re-zero,
+      g = start the song, p = where is the robot, q = quit.
+"""
+import argparse
+import asyncio
+import os
+import selectors
+import sys
+import time
+
+import arrows
+from sensors import NAMES, PAD_H_M, PAD_W_M, arrow_at, open_port, parse
+
+# (arrow, seconds after pressing g)
+SONG = [("U", 1.5), ("L", 3.5), ("D", 5.5), ("R", 7.5), ("L", 9.5),
+        ("R", 11.5), ("L", 13.5), ("U", 15.5), ("D", 17.5), ("U", 19.5)]
+WINDOW_S = 1.0  # a press counts this long before or after its arrow
+
+UWB_STALE_S = 1.0  # an older sensor position than this is not used
+
+
+def wheels_to_pad(x_mm, y_mm):
+    """The robot's own estimate (mm from where it was zeroed, the centre) to pad position."""
+    return 0.5 + x_mm / (PAD_W_M * 1000), 0.5 + y_mm / (PAD_H_M * 1000)
+
+
+class Game:
+    """Everything the laptop knows. Feed it lines and the time; it prints what happens."""
+
+    def __init__(self, slow=1.0, tag="tag1", say=print):
+        self.slow, self.tag, self.say = slow, tag, say
+        self.wheels = None  # pad position from the robot
+        self.uwb = None     # pad position from the sensors
+        self.uwb_at = 0.0
+        self.began = None   # when the song started; None = not playing
+        self.results = []
+        self.announced = None
+
+    def position(self, now):
+        if self.uwb and now - self.uwb_at <= UWB_STALE_S:
+            return self.uwb, "sensors"
+        return self.wheels, "wheels"
+
+    def where(self, now):
+        pos, source = self.position(now)
+        if pos is None:
+            return "no position yet"
+        name = NAMES.get(arrow_at(*pos), "no arrow")
+        return f"x={pos[0]:.2f} y={pos[1]:.2f} ({name}, from {source})"
+
+    def uwb_line(self, line, now):
+        position = parse(line)
+        if position and position[0] == self.tag:
+            self.uwb = position[1:]
+            self.uwb_at = now
+
+    def robot_line(self, line, now):
+        word, *rest = line.split() or [""]
+        if word in ("POS", "PRESS") and len(rest) >= 2:
+            try:
+                self.wheels = wheels_to_pad(int(rest[0]), int(rest[1]))
+            except ValueError:
+                return  # a line garbled on the wire
+            if word == "PRESS":
+                self.press(now)
+        elif line:
+            self.say(f"  robot: {line}")
+
+    def press(self, now):
+        pos, _ = self.position(now)
+        pressed = arrow_at(*pos)
+        self.say(f"  press at {self.where(now)}")
+        if self.began is None:
+            return
+        t = now - self.began
+        for i, (arrow, due) in enumerate(SONG):
+            if self.results[i] is None and abs(t - due * self.slow) <= WINDOW_S * self.slow:
+                if pressed == arrow:
+                    self.results[i] = True
+                    self.say(f"PASS {NAMES[arrow]} ({t - due * self.slow:+.2f} s)")
+                else:
+                    self.say(f"  wanted {NAMES[arrow]}")
+                return
+        self.say("  no arrow was due")
+
+    def start(self, now):
+        self.began = now
+        self.results = [None] * len(SONG)
+        self.announced = None
+        self.say("Song started.")
+        self.tick(now)
+
+    def tick(self, now):
+        """Mark missed arrows, announce the next one and give the score at the end."""
+        if self.began is None:
+            return
+        t = now - self.began
+        for i, (arrow, due) in enumerate(SONG):
+            if self.results[i] is None and t > (due + WINDOW_S) * self.slow:
+                self.results[i] = False
+                self.say(f"NP   {NAMES[arrow]}")
+        upcoming = next((i for i, result in enumerate(self.results) if result is None), None)
+        if upcoming is None:
+            self.say(f"Song over: {sum(self.results)}/{len(SONG)} passed.")
+            self.began = None
+        elif upcoming != self.announced:
+            self.announced = upcoming
+            arrow, due = SONG[upcoming]
+            self.say(f"next: {NAMES[arrow]} at {due * self.slow:.1f} s")
+
+
+def watch(loop, fd, source, events):
+    """Put every line that arrives on fd into the events queue."""
+    pending = bytearray()
+
+    def ready():
+        try:
+            chunk = os.read(fd, 1024)
+        except OSError:  # unplugged
+            chunk = b""
+        if not chunk:
+            loop.remove_reader(fd)
+            events.put_nowait(("closed", source))
+            return
+        pending.extend(chunk)
+        while b"\n" in pending:
+            line, _, rest = bytes(pending).partition(b"\n")
+            pending[:] = rest
+            events.put_nowait((source, line.decode(errors="replace").strip()))
+
+    loop.add_reader(fd, ready)
+
+
+async def connect_bluetooth(name, events):
+    try:
+        from bleak import BleakClient, BleakScanner
+    except ImportError:
+        sys.exit("Bluetooth needs the bleak package:  pip install bleak")
+    print(f"Looking for {name} ...")
+    device = await BleakScanner.find_device_by_filter(
+        lambda dev, adv: adv.local_name == name, timeout=15)
+    if device is None:
+        sys.exit(f"{name} not found. Is the Buckler flashed with buckler/arrows and powered?")
+    client = BleakClient(
+        device, disconnected_callback=lambda _: events.put_nowait(("closed", "robot")))
+    await client.connect()
+    await client.start_notify(
+        arrows.STATUS_UUID,
+        lambda _, data: events.put_nowait(("robot", data.decode(errors="replace").strip())))
+    return client
+
+
+async def run(args):
+    loop = asyncio.get_running_loop()
+    events = asyncio.Queue()
+    game = Game(args.slow, f"tag{args.robot}")
+    client = None
+
+    if args.uwb:
+        watch(loop, open_port(args.uwb), "sensors", events)
+    if args.usb:
+        robot = arrows.find_robot(args.port)
+        watch(loop, robot, "robot", events)
+
+        async def send(command):
+            os.write(robot, f"GO {command}\n".encode())
+    else:
+        client = await connect_bluetooth(f"DDR-Robot{args.robot}", events)
+
+        async def send(command):
+            await client.write_gatt_char(arrows.COMMAND_UUID, command.encode(), response=True)
+
+    keys = {**arrows.KEYS, b"g": "start", b"p": "where"}
+    try:
+        with arrows.single_keys() as keyboard:
+            def on_key():
+                data = os.read(keyboard, 64)
+                for key in arrows.parse_keys(data, keys) if data else [None]:
+                    events.put_nowait(("key", key))
+
+            loop.add_reader(keyboard, on_key)
+            print("Ready.", __doc__.split("Keys:")[1].strip())
+            while True:
+                try:
+                    source, value = await asyncio.wait_for(events.get(), 0.05)
+                except asyncio.TimeoutError:
+                    source = value = None
+                now = time.monotonic()
+                if source == "key":
+                    if value is None:
+                        await send("S")
+                        return
+                    if value == "start":
+                        game.start(now)
+                    elif value == "where":
+                        print(game.where(now))
+                    else:
+                        await send(value)
+                elif source == "robot":
+                    game.robot_line(value, now)
+                elif source == "sensors":
+                    game.uwb_line(value, now)
+                elif source == "closed":
+                    if value == "robot":
+                        print("Lost the robot.")
+                        return
+                    print("Lost the sensors; using the wheels.")
+                game.tick(now)
+    finally:
+        if client and client.is_connected:
+            await client.disconnect()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--usb", action="store_true", help="robot on the LaunchPad's USB cable")
+    parser.add_argument("--port", help="robot's serial port for --usb, if not found")
+    parser.add_argument("--robot", type=int, default=1, help="robot (and tag) number")
+    parser.add_argument("--uwb", nargs="?", const="auto", metavar="PORT",
+                        help="anchor1's serial port")
+    parser.add_argument("--slow", type=float, default=1.0, help="stretch the song")
+    args = parser.parse_args()
+    # select() rather than the Mac's default kqueue, which is unreliable with serial ports.
+    loop = asyncio.SelectorEventLoop(selectors.SelectSelector())
+    try:
+        loop.run_until_complete(run(args))
+    except KeyboardInterrupt:
+        pass
+    finally:
+        loop.close()
+
+
+if __name__ == "__main__":
+    main()
