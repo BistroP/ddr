@@ -22,7 +22,7 @@ import sys
 import time
 
 import arrows
-from sensors import NAMES, PAD_H_M, PAD_W_M, arrow_at, open_port, parse
+from sensors import NAMES, PLAY_H_M, PLAY_W_M, arrow_at, open_port, parse
 
 # (arrow, seconds after pressing g)
 SONG = [("U", 1.5), ("L", 3.5), ("D", 5.5), ("R", 7.5), ("L", 9.5),
@@ -36,7 +36,7 @@ MOVE_LIMIT_S = 4.0  # if no press comes back by then, send the next arrow anyway
 
 def wheels_to_pad(x_mm, y_mm):
     """The robot's own estimate (mm from where it was zeroed, the centre) to pad position."""
-    return 0.5 + x_mm / (PAD_W_M * 1000), 0.5 + y_mm / (PAD_H_M * 1000)
+    return 0.5 + x_mm / (PLAY_W_M * 1000), 0.5 + y_mm / (PLAY_H_M * 1000)
 
 
 class Game:

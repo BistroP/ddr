@@ -17,23 +17,33 @@ prints one line of text per position on its USB port:
     Found position for tag1 - x: 0.53 y: 0.41
 
 So the laptop needs no radio code and no wiring to the ESP32s: plug `anchor1` in and read lines.
-`sensors.py` turns a line into a pad position (0..1 each way) and then into an arrow.
+`sensors.py` turns a line into a pad position and then into an arrow.
 
 Try it alone first: `python3 laptop/sensors.py`. Then put a tag on each arrow and check that
 the name matches. It also prints how many readings arrive per second.
 
-**Anchor positions** (as pad fractions in `ANCHORS` in `sensors.py`, which only the `sensors.py C` check uses):
+**Pad positions.** x and y run (0, 0) -> (1, 1) over the white play area: (0, 0) is its bottom-left
+corner, (1, 1) the top-right, and the top edge is the top of the up-arrow area, not the end of the
+mat (the last ~4.4 in towards sensors 2 and 3 is not play area). A position is where the TAG (the
+robot's middle) is, so with the robot's wheel on the edge the tag is still `TAG_MARGIN` in.
 
-| Anchor | Pad position (x, y) | Where |
-|---|---|---|
-| anchor1 | 0.4, 0 | bottom edge, a bit left of middle |
-| anchor2 | 0, 1 | top-left corner |
-| anchor3 | 1, 1 | top-right corner |
+**Calibration.** The sensors read short, so what anchor1 prints ("raw" x, y) is squeezed (raw y
+only spans about 0.45..0.72 over the whole pad). `sensors.py` turns the raw numbers into pad
+positions with `X_POINTS` and `Y_POINTS` (low edge, middle, high edge; straight lines between),
+plus `Y_BOW`, a small correction because the raw y dips toward the left and right sides.
+To redo a point, run `python3 laptop/sensors.py`, put the robot there and read the `(raw x y)`
+printed on the tag line. `PAD_W_M` and `PAD_H_M` stay 1; the real size is `PLAY_W_M` and
+`PLAY_H_M`, used for the robot's wheel estimate and the "should be" check.
 
-`Anchor1.ino` must have the same positions written in it, in **metres** from the pad's
-bottom-left corner (x right, y up): `position_self` = anchor1, `position_B` = anchor2,
-`position_C` = anchor3. anchor1 solves the position from those, and `sensors.py` just divides by
-the pad size. After editing them, reflash anchor1 (`./flash.sh anchor1`).
+**Close range.** A sensor reads 0.00 m when the tag is closer than roughly 0.3-0.4 m to it
+(anchor1 reads 0.00 even at the pad centre), and the position is then less accurate. This is
+worst for the down arrow, which is close to anchor1. The calibration cannot recover it.
+
+**Anchor positions in the firmware.** `Anchor1.ino` has the anchors' positions in **metres**
+(`position_self` = anchor1, `position_B` = anchor2, `position_C` = anchor3). anchor1 solves the raw
+position from those. After editing them, reflash anchor1 (`./flash.sh anchor1`) and redo the
+calibration points. `ANCHORS` in `sensors.py` (pad fractions, a rough guess) is only used by the
+`sensors.py C` "should be" check.
 
 ## main.py to robot (built; turning has been run on the robot)
 
