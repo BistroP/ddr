@@ -8,7 +8,9 @@
 
 anchor1 works out both tags' positions and prints lines like
     Found position for tag1 - x: 0.53 y: 0.41
-in metres from itself. main.py reads them through the functions below.
+in metres, from the anchor positions written in Anchor1.ino (metres from the pad's bottom-left
+corner, x right, y up). This file divides by the pad size. main.py reads them through the
+functions below.
 """
 import glob
 import math
@@ -21,21 +23,18 @@ import time
 import arrows
 
 # The pad's play area: 31 inches left to right, 32 inches bottom to top.
-PAD_W_M = 0.7874
-PAD_H_M = 0.8128
+PAD_W_M = 1 
+PAD_H_M = 1
 
-# Where the anchors really are, as pad positions (0..1 from the bottom-left corner):
-# anchor1 bottom middle, anchor2 top left, anchor3 top right. Change these if you move them.
-ANCHORS = [(0.5, 0.0), (0.0, 1.0), (1.0, 1.0)]
+# Where the anchors really are, as pad positions (0..1 from the bottom-left corner). Only the
+# "should be" distances below use this. The positions come from Anchor1.ino, so write the same
+# places there, in metres: position_self = anchor1, position_B = anchor2, position_C = anchor3.
+#ANCHORS = [(0.4, 0.0), (0.0, 1.0), (1.0, 1.0)]
+ANCHORS = [(0.4, 0.0), (-0.08, 1.3125), (1.08, 1.34375)] 
 
 # How far each anchor's antenna is ABOVE the tag's antenna, in metres (anchor1, 2, 3).
-# A raised anchor measures a slanted distance, longer than the distance along the floor.
-# floor distance = sqrt(measured distance squared - height squared). 0 = same height as the tag.
+# Only the "should be" distances use this: a raised anchor measures a slanted distance.
 ANCHOR_HEIGHTS_M = [0.0127, 0.0127, -0.0127]
-
-# Where Anchor1.ino *thinks* they are, in metres (position_self, position_B, position_C).
-# Change these only if that sketch is edited and flashed again.
-FIRMWARE_ANCHORS = [(0.0, 0.0), (0.0, 0.8128), (1.0668, 0.4318)]
 
 NAMES = {"U": "UP", "D": "DOWN", "L": "LEFT", "R": "RIGHT"}
 LINE = re.compile(r"Found position for (tag\d) - x: (-?[\d.]+) y: (-?[\d.]+)")
@@ -54,37 +53,16 @@ def expected_distance(spot, anchor):
     return math.hypot(along_floor, ANCHOR_HEIGHTS_M[anchor - 1])
 
 
-def trilaterate(anchors, squares):
-    """The point whose squared distances to the three anchors differ as 'squares' do."""
-    (x1, y1), (x2, y2), (x3, y3) = anchors
-    d1, d2, d3 = squares
-    a, b = 2 * (x2 - x1), 2 * (y2 - y1)
-    c = d1 - d2 - x1 * x1 + x2 * x2 - y1 * y1 + y2 * y2
-    d, e = 2 * (x3 - x2), 2 * (y3 - y2)
-    f = d2 - d3 - x2 * x2 + x3 * x3 - y2 * y2 + y3 * y3
-    return (c * e - f * b) / (e * a - b * d), (c * d - a * f) / (b * d - a * e)
-
-
-def correct(x, y):
-    """anchor1's (x, y) in metres -> the pad position, using where the anchors really are.
-
-    anchor1 solved for (x, y) from the three distances using FIRMWARE_ANCHORS. So the
-    distances can be worked back out from (x, y), and solved again with the real anchors.
-    Each squared distance loses the anchor's height squared: that leaves the distance along
-    the floor (anchor1 treated all three anchors as level)."""
-    squares = [(x - ax) ** 2 + (y - ay) ** 2 - height ** 2
-               for (ax, ay), height in zip(FIRMWARE_ANCHORS, ANCHOR_HEIGHTS_M)]
-    metres = [(ax * PAD_W_M, ay * PAD_H_M) for ax, ay in ANCHORS]
-    px, py = trilaterate(metres, squares)
-    return px / PAD_W_M, py / PAD_H_M
-
-
 def parse(line):
-    """'Found position for ...' -> (tag, x, y) with x and y as pad positions, else None."""
+    """'Found position for ...' -> (tag, x, y) with x and y as pad positions, else None.
+
+    A pad position runs 0..1 from the bottom-left corner. anchor1 prints metres in the frame
+    of the anchor positions written in Anchor1.ino, so those must be the real positions, in
+    metres from the pad's bottom-left corner (x right, y up)."""
     found = LINE.search(line)
     if not found:
         return None
-    return (found[1], *correct(float(found[2]), float(found[3])))
+    return found[1], float(found[2]) / PAD_W_M, float(found[3]) / PAD_H_M
 
 
 def arrow_at(x, y):
