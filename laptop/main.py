@@ -30,6 +30,10 @@ SONG = [("U", 1.5), ("L", 3.5), ("D", 5.5), ("R", 7.5), ("L", 9.5),
 WINDOW_S = 1.0  # a press counts this long before or after its arrow
 
 UWB_STALE_S = 1.0  # an older sensor position than this is not used
+SETTLE_S = 0.8           # after a PRESS the robot has stopped: judge by the sensor readings of the next 0.8 s
+SENSOR_MIN_READINGS = 3  # fewer readings than this: the sensors are silent, the wheels decide
+SENSOR_AGREE = 0.6       # this share of the readings must be in the same arrow's zone
+
 LEAD_S = 2.4        # send each arrow this long before it is due (moves took 2.0 to 2.9 s)
 MOVE_LIMIT_S = 4.0  # if no press comes back by then, send the next arrow anyway
 
@@ -49,6 +53,8 @@ class Game:
         self.wheels = None  # pad position from the robot
         self.uwb = None     # pad position from the sensors
         self.uwb_at = 0.0
+        self.readings = []     # recent sensor readings: (time, x, y)
+        self.pending = None    # a press waiting to be judged: (time, song index, arrow the wheels say)
         self.began = None   # when the song started; None = not playing
         self.results = []
         self.announced = None
@@ -70,6 +76,8 @@ class Game:
         if position and position[0] == self.tag:
             self.uwb = position[1:]
             self.uwb_at = now
+            #store the latest reading that we got at now, and then keep only the latest 40 readings of coordinates 
+            self.readings = (self.readings + [(now, *position[1:])])[-40:]
 
     def robot_line(self, line, now):
         word, *rest = line.split() or [""]
@@ -87,26 +95,72 @@ class Game:
             self.say(f"  robot: {line}")
 
     def press(self, now):
-        pos, _ = self.position(now)
-        pressed = arrow_at(*pos)
         self.say(f"  press at {self.where(now)}")
         if self.began is None:
             return
         t = now - self.began
         for i, (arrow, due) in enumerate(SONG):
             if self.results[i] is None and abs(t - due * self.slow) <= WINDOW_S * self.slow:
-                if pressed == arrow:
-                    self.results[i] = True
-                    self.say(f"PASS {NAMES[arrow]} ({t - due * self.slow:+.2f} s)")
-                else:
-                    self.say(f"  wanted {NAMES[arrow]}")
+                wheel_arrow = arrow_at(*self.wheels) if self.wheels else None
+                self.pending = (now, i, wheel_arrow)  # judged SETTLE_S from now, in judge()
                 return
         self.say("  no arrow was due")
+
+    def sensor_vote(self, since):
+        """What the sensor readings since `since` say: (enough_readings, arrow).
+        arrow is the one most of them are in, or None if they do not agree on one."""
+        recent = [arrow_at(x, y) for at, x, y in self.readings if at >= since]
+        if len(recent) < SENSOR_MIN_READINGS:
+            return False, None
+        best = max(set(recent), key=recent.count)
+        if recent.count(best) < SENSOR_AGREE * len(recent):
+            best = None
+        return True, best
+
+    def judge(self, now):
+        """SETTLE_S after a PRESS, decide it. The sensors judge; the wheels only if the sensors are silent."""
+        if self.pending is None or now - self.pending[0] < SETTLE_S:
+            return
+        pressed_at, i, wheel_arrow = self.pending
+        self.pending = None
+        arrow, due = SONG[i]
+        enough, seen = self.sensor_vote(pressed_at)
+        if enough:
+            pressed, source = seen, "sensors"
+            if seen != wheel_arrow:
+                self.say(f"  (sensors say {NAMES.get(seen, 'no arrow')}, "
+                         f"wheels say {NAMES.get(wheel_arrow, 'no arrow')})")
+        else:
+            pressed, source = wheel_arrow, "wheels (no sensor readings)"
+        if pressed == arrow:
+            self.results[i] = True
+            late = pressed_at - self.began - due * self.slow
+            self.say(f"PASS {NAMES[arrow]} ({late:+.2f} s, judged by {source})")
+        else:
+            self.say(f"  wanted {NAMES[arrow]}; {source} say {NAMES.get(pressed, 'no arrow')}")
+
+  #  def press(self, now):
+  #      pos, _ = self.position(now)
+  #      pressed = arrow_at(*pos)
+  #      self.say(f"  press at {self.where(now)}")
+  #      if self.began is None:
+  #          return
+  #      t = now - self.began
+  #      for i, (arrow, due) in enumerate(SONG):
+  #          if self.results[i] is None and abs(t - due * self.slow) <= WINDOW_S * self.slow:
+  #              if pressed == arrow:
+  #                  self.results[i] = True
+  #                  self.say(f"PASS {NAMES[arrow]} ({t - due * self.slow:+.2f} s)")
+  #              else:
+  #                  self.say(f"  wanted {NAMES[arrow]}")
+  #              return
+  #      self.say("  no arrow was due")
 
     def start(self, now):
         self.began = now
         self.results = [None] * len(SONG)
         self.announced = None
+        self.pending = None
         self.sent, self.busy_until = 0, 0.0
         self.say("Song started.")
         self.tick(now)
@@ -127,15 +181,21 @@ class Game:
         self.busy_until = now + MOVE_LIMIT_S
         return arrow
 
+
+
     def tick(self, now):
         """Mark missed arrows, announce the next one and give the score at the end."""
         if self.began is None:
+            self.pending = None 
             return
+        self.judge(now) 
         t = now - self.began
+        waiting = self.pending[1] if self.pending else None  # a press still being judged
         for i, (arrow, due) in enumerate(SONG):
-            if self.results[i] is None and t > (due + WINDOW_S) * self.slow:
+            if i != waiting and self.results[i] is None and t > (due + WINDOW_S) * self.slow:
                 self.results[i] = False
                 self.say(f"NP   {NAMES[arrow]}")
+        
         upcoming = next((i for i, result in enumerate(self.results) if result is None), None)
         if upcoming is None:
             self.say(f"Song over: {sum(self.results)}/{len(SONG)} passed.")
@@ -144,6 +204,27 @@ class Game:
             self.announced = upcoming
             arrow, due = SONG[upcoming]
             self.say(f"next: {NAMES[arrow]} at {due * self.slow:.1f} s")
+
+
+
+#def tick(self, now):
+#    """Mark missed arrows, announce the next one and give the score at the end."""
+#    if self.began is None:
+#        return
+#    t = now - self.began
+#    for i, (arrow, due) in enumerate(SONG):
+#        if self.results[i] is None and t > (due + WINDOW_S) * self.slow:
+#            self.results[i] = False
+#            self.say(f"NP   {NAMES[arrow]}")
+#  
+#    upcoming = next((i for i, result in enumerate(self.results) if result is None), None)
+#    if upcoming is None:
+#        self.say(f"Song over: {sum(self.results)}/{len(SONG)} passed.")
+#        self.began = None
+#    elif upcoming != self.announced:
+#        self.announced = upcoming
+#        arrow, due = SONG[upcoming]
+#        self.say(f"next: {NAMES[arrow]} at {due * self.slow:.1f} s")
 
 
 def watch(loop, fd, source, events):

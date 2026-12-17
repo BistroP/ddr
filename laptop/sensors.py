@@ -69,7 +69,7 @@ Y_BOW = 0.8
 
 # How far each anchor's antenna is ABOVE the tag's antenna, in metres (anchor1, 2, 3).
 # Only the "should be" distances use this: a raised anchor measures a slanted distance.
-ANCHOR_HEIGHTS_M = [0.0127, 0.0127, -0.0127]
+ANCHOR_HEIGHTS_M = [-0.003175, 0.00635, 0.009525]
 
 NAMES = {"U": "UP", "D": "DOWN", "L": "LEFT", "R": "RIGHT"}
 LINE = re.compile(r"Found position for (tag\d) - x: (-?[\d.]+) y: (-?[\d.]+)")
