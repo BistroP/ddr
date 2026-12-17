@@ -2,9 +2,9 @@
 //
 // The field is a plus shape. Start the robot on the CENTRE, facing the UP arrow:
 //
-//                   U (0, +ARROW_Y_MM)
+//                   U (0, +ARROW_UP_MM)
 //   L (-ARROW_X_MM, 0)      C (0, 0)      R (+ARROW_X_MM, 0)
-//                   D (0, -ARROW_Y_MM)
+//                   D (0, -ARROW_DOWN_MM)
 //
 // The pad's play area (31 wide x 32 tall, inches) is split into thirds, so an arrow's middle is a third of the pad
 // from the centre. On arriving at an arrow it "presses" it by sending "PRESS x y".
@@ -26,7 +26,8 @@
 #include "odom.h"
 
 #define ARROW_X_MM 262        // centre of the pad to the middle of LEFT or RIGHT
-#define ARROW_Y_MM 271        // centre of the pad to the middle of UP or DOWN
+#define ARROW_UP_MM 271       // centre of the pad to the middle of UP
+#define ARROW_DOWN_MM 271     // centre of the pad to the middle of DOWN
 #define DRIVE_SPEED 25        // percent duty while driving straight
 #define TURN_SPEED 20         // percent duty while turning in place
 #define TURN_SLOW_SPEED 17    // ...and for the last TURN_SLOW_ZONE_DEG degrees
@@ -177,8 +178,8 @@ static void reply(const char *word, char arrow) {
 static void run(char command) {
   int x = 0, y = 0;
   switch (command) {
-    case 'U': y = ARROW_Y_MM; break;
-    case 'D': y = -ARROW_Y_MM; break;
+    case 'U': y = ARROW_UP_MM; break;
+    case 'D': y = -ARROW_DOWN_MM; break;
     case 'L': x = -ARROW_X_MM; break;
     case 'R': x = ARROW_X_MM; break;
     case 'C': break;

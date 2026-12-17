@@ -3,7 +3,7 @@
 Status: built and tested on a laptop with stand-ins for the hardware. **Not yet run on the robot.**
 
 Start the robot on the **centre** of the pad, **facing the up arrow**. The arrow positions are
-`ARROW_X_MM` and `ARROW_Y_MM` in `msp432/arrows/arrows.c` (31 x 32 inch play area split into thirds).
+`ARROW_X_MM`, `ARROW_UP_MM` and `ARROW_DOWN_MM` in `msp432/arrows/arrows.c` (31 x 32 inch play area split into thirds).
 
 | Section | Files |
 |---|---|
@@ -41,18 +41,21 @@ On arriving at an arrow the robot sends `PRESS`, the Buckler shows `PRESS!`, and
 PASS if it was the arrow due within 1 s, otherwise NP. Flash the robot and Buckler as in steps 1
 and 2, then run `main.py` **instead of** `arrows.py`:
 
-    python3 ~/eecs149-ddr/laptop/main.py --usb --slow 3        # robot on the USB cable
-    python3 ~/eecs149-ddr/laptop/main.py --slow 3              # robot over Bluetooth
+    python3 ~/eecs149-ddr/laptop/main.py --slow 2              # robot over Bluetooth
+    python3 ~/eecs149-ddr/laptop/main.py --usb --slow 2        # robot on the USB cable
 
-Press `g` to start the song, then drive with the arrow keys. `--slow 3` plays it 3 times slower;
-leave it off for the real timing. Without sensors the position is the robot's own wheel estimate.
+Put the robot on the centre facing up, press `z`, then `g`. The laptop sends each arrow itself,
+2.4 s before it is due (`LEAD_S`). Space stops the song. `--manual` lets you drive with the arrow
+keys instead. Moves took 2.0 to 2.9 s, so at full speed (arrows 2 s apart) it cannot keep up.
+Without sensors the position is the robot's own wheel estimate, so PASS only means the robot
+*believes* it got there.
 
 With the distance sensors, add `--uwb`. Plug `anchor1` into the laptop, power the other anchors
 and `tag1`, and close any serial monitor:
 
     cd ~/eecs149-ddr/PositionData149DDR
     ./flash.sh anchor1        # likewise anchor2, anchor3, tag1; only needed once
-    python3 ~/eecs149-ddr/laptop/main.py --slow 3 --uwb
+    python3 ~/eecs149-ddr/laptop/main.py --slow 2 --uwb
 
 Check the sensors on their own first with `python3 ~/eecs149-ddr/laptop/sensors.py`. How the
 pieces connect, and where the anchors are assumed to be, is in [INTEGRATION.md](INTEGRATION.md).

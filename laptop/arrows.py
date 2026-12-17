@@ -22,6 +22,12 @@ KEYS = {b"\x1b[A": "U", b"\x1b[B": "D", b"\x1b[D": "L", b"\x1b[C": "R",
         b"c": "C", b" ": "S", b"z": "Z"}
 COMMAND_UUID = "5f0a0002-7d2c-4b8e-9a31-c2d4e6f81a5b"
 STATUS_UUID = "5f0a0003-7d2c-4b8e-9a31-c2d4e6f81a5b"
+REPLIES = ("GOING", "AT", "ERR", "STOPPED", "ZEROED", "HELLO")
+
+
+def is_reply(line):
+    """A message worth showing. The wire to the Buckler sometimes garbles bytes."""
+    return line.split(" ")[0] in REPLIES
 
 
 def parse_keys(data, keys=KEYS):
@@ -117,8 +123,9 @@ def run_usb(port):
                 pending += chunk
                 *lines, pending = pending.split(b"\n")
                 for line in lines:
-                    if line and not line.startswith(b"POS "):
-                        print(line.decode(errors="replace"))
+                    text = line.decode(errors="replace").strip()
+                    if is_reply(text):
+                        print(text)
 
 
 # ---- Bluetooth ----------------------------------------------------------------------------
@@ -137,8 +144,12 @@ async def run_ble(name):
 
     queue = asyncio.Queue()
     async with BleakClient(device, disconnected_callback=lambda _: queue.put_nowait(None)) as robot:
-        await robot.start_notify(
-            STATUS_UUID, lambda _, data: print(data.decode(errors="replace")))
+        def show(_, data):
+            text = data.decode(errors="replace").strip()
+            if is_reply(text):
+                print(text)
+
+        await robot.start_notify(STATUS_UUID, show)
         with single_keys() as keyboard:
             def on_key():
                 data = os.read(keyboard, 64)

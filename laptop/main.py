@@ -5,15 +5,19 @@ and judges every press PASS or NP.
     python3 laptop/main.py --usb      robot on the LaunchPad's USB cable
     python3 laptop/main.py            robot over Bluetooth
     add --uwb        to take the robot's position from the distance sensors (anchor1 on USB)
-    add --slow 3     to play the song 3 times slower
+    add --slow 2     to play the song 2 times slower
+    add --manual     to drive with the arrow keys yourself during the song
+    add --tag tag2   if the robot carries tag2
 
 Keys: arrows = drive to that arrow, c = centre, space = stop, z = re-zero,
-      g = start the song, p = where is the robot, q = quit.
+      g = start the song (the laptop then sends the arrows), p = where is the robot,
+      q = quit.
 """
 import argparse
 import asyncio
 import os
 import selectors
+import signal
 import sys
 import time
 
@@ -26,6 +30,8 @@ SONG = [("U", 1.5), ("L", 3.5), ("D", 5.5), ("R", 7.5), ("L", 9.5),
 WINDOW_S = 1.0  # a press counts this long before or after its arrow
 
 UWB_STALE_S = 1.0  # an older sensor position than this is not used
+LEAD_S = 2.4        # send each arrow this long before it is due (moves took 2.0 to 2.9 s)
+MOVE_LIMIT_S = 4.0  # if no press comes back by then, send the next arrow anyway
 
 
 def wheels_to_pad(x_mm, y_mm):
@@ -36,8 +42,10 @@ def wheels_to_pad(x_mm, y_mm):
 class Game:
     """Everything the laptop knows. Feed it lines and the time; it prints what happens."""
 
-    def __init__(self, slow=1.0, tag="tag1", say=print):
-        self.slow, self.tag, self.say = slow, tag, say
+    def __init__(self, slow=1.0, tag="tag1", say=print, auto=True):
+        self.slow, self.tag, self.say, self.auto = slow, tag, say, auto
+        self.sent = 0          # how far through the song the laptop has sent arrows
+        self.busy_until = 0.0  # still waiting for the last one until then
         self.wheels = None  # pad position from the robot
         self.uwb = None     # pad position from the sensors
         self.uwb_at = 0.0
@@ -71,8 +79,11 @@ class Game:
             except ValueError:
                 return  # a line garbled on the wire
             if word == "PRESS":
+                self.busy_until = 0.0
                 self.press(now)
-        elif line:
+        elif arrows.is_reply(line):
+            if word == "ERR":
+                self.busy_until = 0.0
             self.say(f"  robot: {line}")
 
     def press(self, now):
@@ -96,8 +107,25 @@ class Game:
         self.began = now
         self.results = [None] * len(SONG)
         self.announced = None
+        self.sent, self.busy_until = 0, 0.0
         self.say("Song started.")
         self.tick(now)
+
+    def next_command(self, now):
+        """The arrow to send to the robot now, or None. It is sent early enough for the robot
+        to get there on time, but never while it is still on its way to the one before."""
+        if not self.auto or self.began is None or now < self.busy_until:
+            return None
+        while self.sent < len(SONG) and self.results[self.sent] is not None:
+            self.sent += 1  # too late for that one
+        if self.sent == len(SONG):
+            return None
+        arrow, due = SONG[self.sent]
+        if now - self.began < due * self.slow - LEAD_S:
+            return None
+        self.sent += 1
+        self.busy_until = now + MOVE_LIMIT_S
+        return arrow
 
     def tick(self, now):
         """Mark missed arrows, announce the next one and give the score at the end."""
@@ -162,7 +190,7 @@ async def connect_bluetooth(name, events):
 async def run(args):
     loop = asyncio.get_running_loop()
     events = asyncio.Queue()
-    game = Game(args.slow, f"tag{args.robot}")
+    game = Game(args.slow, args.tag or f"tag{args.robot}", auto=not args.manual)
     client = None
 
     if args.uwb:
@@ -188,6 +216,8 @@ async def run(args):
                     events.put_nowait(("key", key))
 
             loop.add_reader(keyboard, on_key)
+            # Ctrl-C quits the same way as q, so Bluetooth is closed properly.
+            loop.add_signal_handler(signal.SIGINT, events.put_nowait, ("key", None))
             print("Ready.", __doc__.split("Keys:")[1].strip())
             while True:
                 try:
@@ -204,6 +234,9 @@ async def run(args):
                     elif value == "where":
                         print(game.where(now))
                     else:
+                        if value == "S" and game.began is not None:
+                            game.began = None
+                            print("Song stopped.")
                         await send(value)
                 elif source == "robot":
                     game.robot_line(value, now)
@@ -215,6 +248,9 @@ async def run(args):
                         return
                     print("Lost the sensors; using the wheels.")
                 game.tick(now)
+                command = game.next_command(now)
+                if command:
+                    await send(command)
     finally:
         if client and client.is_connected:
             await client.disconnect()
@@ -225,10 +261,12 @@ def main():
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--usb", action="store_true", help="robot on the LaunchPad's USB cable")
     parser.add_argument("--port", help="robot's serial port for --usb, if not found")
-    parser.add_argument("--robot", type=int, default=1, help="robot (and tag) number")
+    parser.add_argument("--robot", type=int, default=1, help="robot number")
+    parser.add_argument("--tag", help="tag on the robot, if not the robot's number")
     parser.add_argument("--uwb", nargs="?", const="auto", metavar="PORT",
                         help="anchor1's serial port")
     parser.add_argument("--slow", type=float, default=1.0, help="stretch the song")
+    parser.add_argument("--manual", action="store_true", help="you drive during the song")
     args = parser.parse_args()
     # select() rather than the Mac's default kqueue, which is unreliable with serial ports.
     loop = asyncio.SelectorEventLoop(selectors.SelectSelector())

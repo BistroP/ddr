@@ -22,13 +22,16 @@ So the laptop needs no radio code and no wiring to the ESP32s: plug `anchor1` in
 Try it alone first: `python3 laptop/sensors.py`. Then put a tag on each arrow and check that
 the name matches. It also prints how many readings arrive per second.
 
-**Assumed anchor positions**, from the numbers in `Anchor1.ino` with x = right and y = up:
+**Anchor positions** (`ANCHORS` in `sensors.py`; put all three at the same height):
 
-| Anchor | Position | On the pad |
+| Anchor | Pad position (x, y) | Where |
 |---|---|---|
-| anchor1 | 0, 0 | bottom-left corner |
-| anchor2 | 0, 32 in | top-left corner |
-| anchor3 | 42 in, 17 in | off the right side, halfway up |
+| anchor1 | 0.5, 0 | bottom middle |
+| anchor2 | 0, 1 | top-left corner |
+| anchor3 | 1, 1 | top-right corner |
+
+`Anchor1.ino` still has other positions written in it. `sensors.py` works the distances back out
+of its answer and solves again with the positions above, so nothing needs flashing.
 
 ## main.py to robot (built; turning has been run on the robot)
 
