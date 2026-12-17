@@ -28,6 +28,11 @@ PAD_H_M = 0.8128
 # anchor1 bottom middle, anchor2 top left, anchor3 top right. Change these if you move them.
 ANCHORS = [(0.5, 0.0), (0.0, 1.0), (1.0, 1.0)]
 
+# How far each anchor's antenna is ABOVE the tag's antenna, in metres (anchor1, 2, 3).
+# A raised anchor measures a slanted distance, longer than the distance along the floor.
+# floor distance = sqrt(measured distance squared - height squared). 0 = same height as the tag.
+ANCHOR_HEIGHTS_M = [0.0127, 0.0127, -0.0127]
+
 # Where Anchor1.ino *thinks* they are, in metres (position_self, position_B, position_C).
 # Change these only if that sketch is edited and flashed again.
 FIRMWARE_ANCHORS = [(0.0, 0.0), (0.0, 0.8128), (1.0668, 0.4318)]
@@ -43,9 +48,10 @@ SPOTS = {"C": (1 / 2, 1 / 2), "U": (1 / 2, 5 / 6), "D": (1 / 2, 1 / 6),
 
 
 def expected_distance(spot, anchor):
-    """Metres from a spot on the pad to an anchor (1, 2 or 3), if both are at one height."""
+    """The distance an anchor (1, 2 or 3) should measure to a tag at a spot on the pad."""
     (sx, sy), (ax, ay) = SPOTS[spot], ANCHORS[anchor - 1]
-    return math.hypot((sx - ax) * PAD_W_M, (sy - ay) * PAD_H_M)
+    along_floor = math.hypot((sx - ax) * PAD_W_M, (sy - ay) * PAD_H_M)
+    return math.hypot(along_floor, ANCHOR_HEIGHTS_M[anchor - 1])
 
 
 def trilaterate(anchors, squares):
@@ -63,8 +69,11 @@ def correct(x, y):
     """anchor1's (x, y) in metres -> the pad position, using where the anchors really are.
 
     anchor1 solved for (x, y) from the three distances using FIRMWARE_ANCHORS. So the
-    distances can be worked back out from (x, y), and solved again with the real anchors."""
-    squares = [(x - ax) ** 2 + (y - ay) ** 2 for ax, ay in FIRMWARE_ANCHORS]
+    distances can be worked back out from (x, y), and solved again with the real anchors.
+    Each squared distance loses the anchor's height squared: that leaves the distance along
+    the floor (anchor1 treated all three anchors as level)."""
+    squares = [(x - ax) ** 2 + (y - ay) ** 2 - height ** 2
+               for (ax, ay), height in zip(FIRMWARE_ANCHORS, ANCHOR_HEIGHTS_M)]
     metres = [(ax * PAD_W_M, ay * PAD_H_M) for ax, ay in ANCHORS]
     px, py = trilaterate(metres, squares)
     return px / PAD_W_M, py / PAD_H_M
@@ -112,7 +121,8 @@ def open_port(port="auto"):
                     os.close(other)
                 print(f"anchor1 is on {path}")
                 return fd
-    sys.exit("anchor1 not found. Are it and tag1 powered? Is another program using its port?")
+    sys.exit("Nothing from anchor1. It only prints while a tag is ranging, so check the tag "
+             "is powered.\nAlso check no other program has its port open.")
 
 
 def watch(fd, spot=None):

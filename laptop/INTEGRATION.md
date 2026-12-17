@@ -22,7 +22,7 @@ So the laptop needs no radio code and no wiring to the ESP32s: plug `anchor1` in
 Try it alone first: `python3 laptop/sensors.py`. Then put a tag on each arrow and check that
 the name matches. It also prints how many readings arrive per second.
 
-**Anchor positions** (`ANCHORS` in `sensors.py`; put all three at the same height):
+**Anchor positions** (`ANCHORS` in `sensors.py`; if they are not all at the tag's height, fill in `ANCHOR_HEIGHTS_M` there):
 
 | Anchor | Pad position (x, y) | Where |
 |---|---|---|
