@@ -25,25 +25,18 @@ the name matches. It also prints how many readings arrive per second.
 **Pad positions.** x and y run (0, 0) -> (1, 1) over the white play area: (0, 0) is its bottom-left
 corner, (1, 1) the top-right, and the top edge is the top of the up-arrow area, not the end of the
 mat (the last ~4.4 in towards sensors 2 and 3 is not play area). A position is where the TAG (the
-robot's middle) is, so with the robot's wheel on the edge the tag is still `TAG_MARGIN` in.
+robot's middle) is, so with the robot's wheel on the edge the tag is still a little way in.
 
-**Calibration.** The sensors read short, so what anchor1 prints ("raw" x, y) is squeezed (raw y
-only spans about 0.45..0.72 over the whole pad). `sensors.py` turns the raw numbers into pad
-positions with `X_POINTS` and `Y_POINTS` (low edge, middle, high edge; straight lines between),
-plus `Y_BOW`, a small correction because the raw y dips toward the left and right sides.
-To redo a point, run `python3 laptop/sensors.py`, put the robot there and read the `(raw x y)`
-printed on the tag line. `PAD_W_M` and `PAD_H_M` stay 1; the real size is `PLAY_W_M` and
-`PLAY_H_M`, used for the robot's wheel estimate and the "should be" check.
+**No fitted scaling.** `sensors.py` divides anchor1's metres by `PLAY_W_M` and `PLAY_H_M`. If a
+position is wrong, fix the distances (antenna delay) or the anchor positions, not the output.
 
-**Close range.** A sensor reads 0.00 m when the tag is closer than roughly 0.3-0.4 m to it
-(anchor1 reads 0.00 even at the pad centre), and the position is then less accurate. This is
-worst for the down arrow, which is close to anchor1. The calibration cannot recover it.
+**Close range.** anchor1, tuned at 30 cm, read 8 cm short at 16 cm (2026-12-17). Keep the tag
+about 30 cm or more from every anchor.
 
 **Anchor positions in the firmware.** `Anchor1.ino` has the anchors' positions in **metres**
 (`position_self` = anchor1, `position_B` = anchor2, `position_C` = anchor3). anchor1 solves the raw
-position from those. After editing them, reflash anchor1 (`./flash.sh anchor1`) and redo the
-calibration points. `ANCHORS` in `sensors.py` (pad fractions, a rough guess) is only used by the
-`sensors.py C` "should be" check.
+position from those. After editing them, reflash anchor1 (`./flash.sh anchor1`) and copy them
+into `ANCHORS_M` in `sensors.py`.
 
 ## main.py to robot (built; turning has been run on the robot)
 

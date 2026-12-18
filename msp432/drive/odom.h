@@ -6,6 +6,7 @@
 #pragma once
 
 void odom_reset(void);          // here and now becomes (0, 0), heading 0
+void odom_set(int x, int y);    // "you are here"; heading is left alone
 void odom_update(void);         // read the encoders and update the estimate (call ~every 20 ms)
 
 int odom_x_mm(void);

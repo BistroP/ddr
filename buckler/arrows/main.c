@@ -25,7 +25,7 @@
 #include "display.h"
 #include "simple_ble.h"
 
-#define ROBOT_ID 1   // 1 or 2: the laptop picks a robot by this number
+#define ROBOT_ID 2   // 1 or 2: the laptop picks a robot by this number
 #define STR2(x) #x
 #define STR(x) STR2(x)
 

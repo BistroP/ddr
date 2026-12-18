@@ -20,7 +20,7 @@ static void feed(line_t *line, char c) {
   if (c == '\n' || c == '\r') {
     // Accept only exactly "GO x", so noise on an unconnected wire cannot move the robot.
     if (line->len == 4 && memcmp(line->text, "GO ", 3) == 0 && line->text[3] != '\0' &&
-        strchr("LRUDCSZ?", line->text[3])) {
+        strchr("LRUDCSZ?lrud", line->text[3])) {
       pending = line->text[3];
     }
     line->len = 0;

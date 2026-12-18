@@ -60,6 +60,21 @@ and `tag1`, and close any serial monitor:
 Check the sensors on their own first with `python3 ~/eecs149-ddr/laptop/sensors.py`. How the
 pieces connect, and where the anchors are assumed to be, is in [INTEGRATION.md](INTEGRATION.md).
 
+### The DDR-style view
+
+Add `--view` and `main.py` opens a page in the browser that shows the song like DDR / StepMania:
+arrows scroll up to the receptors, the pad on the right shows where the robot is (green dot =
+sensors, amber = wheels only), each press is judged on screen, and a miss says what the sensors
+and the wheels each thought. Keys in the page: `+` / `-` scroll speed, `c` arrow colours, `f`
+fullscreen. The page reconnects by itself and catches up if you reload it mid-song.
+
+    python3 ~/eecs149-ddr/laptop/main.py --uwb --slow 3 --view
+
+To work on the look without the robot, `python3 ~/eecs149-ddr/laptop/view.py --demo` plays a
+made-up song through the real `Game` with a simulated robot (mostly on time, sometimes late,
+wrong or stuck). `view.py` serves the page on `localhost` only; all drawing is in `view.html`,
+and `main.py` only calls `Game.emit(...)` (events are listed at the top of `view.py`).
+
 ## If it does not work
 
 - `No robot answered` with `--usb`: flash `msp432/arrows`, switch the chassis on, and check the

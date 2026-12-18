@@ -8,10 +8,9 @@
 
 anchor1 works out both tags' positions and prints lines like
     Found position for tag1 - x: 0.53 y: 0.41
-in metres, from the anchor positions written in Anchor1.ino. Those numbers are NOT the pad: the
-sensors read short, so they are squeezed. This file calibrates them (see
-"Calibration" below) so that x and y run (0, 0) -> (1, 1) across the white play area, with
-(0, 0) the bottom-left corner and (1, 1) the top-right corner of it. main.py reads them through
+in metres, from the anchor positions written in Anchor1.ino, with (0, 0) at the bottom-left
+corner of the white play area. parse() below divides them by the play area's size, so that x and y
+run (0, 0) -> (1, 1) across it, (1, 1) being the top-right corner. main.py reads them through
 the functions below.
 """
 import fcntl
@@ -37,35 +36,12 @@ PAD_H_M = 1
 PLAY_W_M = 0.7874
 PLAY_H_M = 0.8026
 
-# Where the anchors really are, as pad positions (0..1 from the bottom-left corner of the play
-# area). Only the "should be" distances below use this. Not measured with a tape yet, so treat
-# it as a rough guess: measure from the play area's bottom-left corner to each anchor's antenna
-# (x right, y up, in metres) and divide by PLAY_W_M / PLAY_H_M.
-ANCHORS = [(0.4, 0.0), (-0.08, 1.3125), (1.08, 1.34375)]
-
-# ---- Calibration --------------------------------------------------------------------------
-# What anchor1 prints (the "raw" x and y) is not the pad: every distance reads short, so the
-# readings are squeezed (the raw y only spans about 0.45..0.72). These tables
-# turn each raw reading into a pad position. Each is three (raw, pad) points, low edge, middle,
-# high edge, and the map is a straight line between neighbouring points.
-#
-# TAG_MARGIN: the tag is in the middle of the robot, so with the robot's wheel on the edge of the
-# play area the tag is still this far in from the edge (a fraction of the play area; about 10 cm
-# to the wheel edge). Measure yours: distance from tag to wheel edge / 0.79 m.
-TAG_MARGIN = 0.13
-# Measured on 2026-12-17 with the tag (robot) pushed to each edge of the play area: x from the
-# left arrow (raw 0.20-0.24) and the right arrow (0.61-0.63); y from the down arrow (0.44-0.45)
-# and the up arrow (0.72). The middle point is the raw reading with the robot on the pad's
-# (0.5, 0.5): x 0.42-0.43, y 0.56-0.57. (Not the spot equidistant from the three anchors: that
-# reads raw (0.44, 0.64) and is higher up the pad than the centre.) To redo any point, run
-# sensors.py, put the robot there and read the "raw" numbers it prints.
-X_POINTS = [(0.22, TAG_MARGIN), (0.425, 0.5), (0.62, 1 - TAG_MARGIN)]
-Y_POINTS = [(0.445, TAG_MARGIN), (0.565, 0.5), (0.72, 1 - TAG_MARGIN)]
-# The raw y also dips toward the left and right sides: the middle row reads 0.565 at the centre
-# but 0.52-0.53 at the two ends (measured 2026-12-17, the same dip on both sides). Before the y
-# table is used, Y_BOW * (raw x - middle x)^2 is added back so that row comes out level. It is
-# about 0 at the centre, top and bottom of the pad. 0 turns it off.
-Y_BOW = 0.8
+# Where the anchors are, as taped on 2026-12-17, in metres from the bottom-left corner of the play
+# area (anchor1, 2, 3). Keep this the same as position_self, position_B and position_C in
+# Anchor1.ino. anchor1 is taken to be 8 cm below the middle of the bottom edge.
+ANCHORS_M = [(0.394, -0.08), (-0.04, 0.973), (0.827, 0.973)]
+# The same as pad positions, for the "should be" distances below.
+ANCHORS = [(x / PLAY_W_M, y / PLAY_H_M) for x, y in ANCHORS_M]
 
 # How far each anchor's antenna is ABOVE the tag's antenna, in metres (anchor1, 2, 3).
 # Only the "should be" distances use this: a raised anchor measures a slanted distance.
@@ -88,18 +64,6 @@ def expected_distance(spot, anchor):
     return math.hypot(along_floor, ANCHOR_HEIGHTS_M[anchor - 1])
 
 
-def calibrate(value, points):
-    """Raw reading -> pad position, by a straight line through the calibration points.
-
-    points is three (raw, pad) pairs in increasing order. A reading between two of them is
-    placed proportionally between their pad values; one past either end keeps going along the
-    nearest line, so it still means something (a bit outside the pad is just above 1 or below 0).
-    """
-    (r0, p0), (r1, p1), (r2, p2) = points
-    (ra, pa), (rb, pb) = ((r0, p0), (r1, p1)) if value <= r1 else ((r1, p1), (r2, p2))
-    return pa + (value - ra) * (pb - pa) / (rb - ra)
-
-
 def parse_raw(line):
     """'Found position for ...' -> (tag, x, y) exactly as anchor1 printed them, else None."""
     found = LINE.search(line)
@@ -113,14 +77,13 @@ def parse(line):
 
     A pad position runs 0..1 over the white play area, (0, 0) at the bottom-left corner and
     (1, 1) at the top-right, and is where the TAG is (the robot's middle), so even with the robot
-    pushed to an edge it stays TAG_MARGIN in from it. The numbers come from the calibration
-    tables near the top of this file."""
+    pushed to an edge it stays a little way in from it. No fitted scaling: anchor1's metres
+    divided by the size of the play area."""
     raw = parse_raw(line)
     if not raw:
         return None
     tag, x, y = raw
-    y += Y_BOW * (x - X_POINTS[1][0]) ** 2
-    return tag, calibrate(x, X_POINTS), calibrate(y, Y_POINTS)
+    return tag, x / PLAY_W_M, y / PLAY_H_M
 
 
 def arrow_at(x, y):
@@ -128,14 +91,6 @@ def arrow_at(x, y):
     column = 0 if 0 <= x < 1 / 3 else 1 if x <= 2 / 3 else 2 if x <= 1 else None
     row = 0 if 0 <= y < 1 / 3 else 1 if y <= 2 / 3 else 2 if y <= 1 else None
     return {(0, 1): "L", (2, 1): "R", (1, 2): "U", (1, 0): "D"}.get((column, row))
-
-
-# The thresholds that were here before the calibration above, written for the raw numbers
-# (they only suit raw x, y, not the calibrated pad positions):
-#def arrow_at(x, y):
-#    column = 0 if (0.2 <= x < .3) else 1 if x <= 0.5 else 2 if x <= 0.65 else None
-#    row = 0 if .43 <= y <= .48 else 1 if y <= 0.6 else 2 if y <= 0.72 else None
-#    return {(0, 1): "L", (2, 1): "R", (1, 2): "U", (1, 0): "D"}.get((column, row))
 
 
 # Text that only anchor1 prints (the other boards are also USB serial ports).

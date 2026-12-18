@@ -17,7 +17,9 @@
 //     went about 150 mm and its turns were about 45 degrees.
 #define WHEEL_DIAMETER_MM 70.0f
 #define TRACK_MM 141.0f
+#ifndef COUNTS_PER_REV   // make EXTRA=-DCOUNTS_PER_REV=360.0f BUILD=build/arrows360
 #define COUNTS_PER_REV 720.0f
+#endif
 #define MM_PER_COUNT (PI_F * WHEEL_DIAMETER_MM / COUNTS_PER_REV)
 
 static float x_mm, y_mm;
@@ -30,6 +32,11 @@ void odom_reset(void) {
   theta = 0.0f;
   last_left = encoder_left();
   last_right = encoder_right();
+}
+
+void odom_set(int x, int y) {
+  x_mm = (float)x;
+  y_mm = (float)y;
 }
 
 void odom_update(void) {

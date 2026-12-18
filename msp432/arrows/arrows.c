@@ -185,6 +185,11 @@ static void run(char command) {
     case 'C': break;
     case 'S': brake(1); link_puts("STOPPED\n"); return;
     case 'Z': odom_reset(); link_puts("ZEROED\n"); return;
+    // Lower case: "you are sitting on this arrow, facing up" (for two robots).
+    case 'l': odom_reset(); odom_set(-ARROW_X_MM, 0); link_puts("ZEROED\n"); return;
+    case 'r': odom_reset(); odom_set(ARROW_X_MM, 0); link_puts("ZEROED\n"); return;
+    case 'u': odom_reset(); odom_set(0, ARROW_UP_MM); link_puts("ZEROED\n"); return;
+    case 'd': odom_reset(); odom_set(0, -ARROW_DOWN_MM); link_puts("ZEROED\n"); return;
     default:  link_puts("HELLO arrows\n"); return;
   }
 

@@ -8,6 +8,7 @@ and judges every press PASS or NP.
     add --slow 2     to play the song 2 times slower
     add --manual     to drive with the arrow keys yourself during the song
     add --tag tag2   if the robot carries tag2
+    add --view       to open the DDR-style view in the browser (laptop/view.py)
 
 Keys: arrows = drive to that arrow, c = centre, space = stop, z = re-zero,
       g = start the song (the laptop then sends the arrows), p = where is the robot,
@@ -26,16 +27,22 @@ from sensors import NAMES, PLAY_H_M, PLAY_W_M, arrow_at, open_port, parse
 
 # (arrow, seconds after pressing g)
 SONG = [("U", 1.5), ("L", 3.5), ("D", 5.5), ("R", 7.5), ("L", 9.5),
-        ("R", 11.5), ("L", 13.5), ("U", 15.5), ("D", 17.5), ("U", 19.5)]
+        ("R", 11.5), ("L", 13.5), ("U", 15.5), ("D", 17.5), ("U", 19.5), ("D", 21.5), 
+        ("L", 23.5), ("L", 25.5), ("D", 27.5), ("U", 29.5), ("D", 31.5),
+        ("R", 33.5), ("L", 35.5), ("U", 37.5), ("D", 39.5), ("U", 41.5), ("D", 43.5),
+        ("L", 45.5), ("R", 47.5), ("L", 49.5), ("R", 51.5), ("U", 53.5),
+        ("D", 55.5), ("L", 57.5), ("U", 59.5), ("R", 61.5), ("L", 63.5), ("D", 65.5)
+        ]
 WINDOW_S = 1.0  # a press counts this long before or after its arrow
 
 UWB_STALE_S = 1.0  # an older sensor position than this is not used
-SETTLE_S = 0.8           # after a PRESS the robot has stopped: judge by the sensor readings of the next 0.8 s
+SETTLE_S = 0.8          # after a PRESS the robot has stopped: judge by the sensor readings of the next 0.8 s
 SENSOR_MIN_READINGS = 3  # fewer readings than this: the sensors are silent, the wheels decide
-SENSOR_AGREE = 0.6       # this share of the readings must be in the same arrow's zone
+SENSOR_AGREE = 0.55       # this share of the readings must be in the same arrow's zone
 
-LEAD_S = 2.4        # send each arrow this long before it is due (moves took 2.0 to 2.9 s)
-MOVE_LIMIT_S = 4.0  # if no press comes back by then, send the next arrow anyway
+LEAD_S = 4.4        # send each arrow this long before it is due (moves took 3.3 to 5.3 s)
+REPEAT_LEAD_S = 0.2  # the same arrow again: the robot is there and presses at once
+MOVE_LIMIT_S = 6.5  # if no press comes back by then, send the next arrow anyway
 
 
 def wheels_to_pad(x_mm, y_mm):
@@ -46,8 +53,10 @@ def wheels_to_pad(x_mm, y_mm):
 class Game:
     """Everything the laptop knows. Feed it lines and the time; it prints what happens."""
 
-    def __init__(self, slow=1.0, tag="tag1", say=print, auto=True):
+    def __init__(self, slow=1.0, tag="tag1", say=print, auto=True, emit=None):
         self.slow, self.tag, self.say, self.auto = slow, tag, say, auto
+        self.emit = emit or (lambda kind, **data: None)  # tells the view (view.py) what happens
+        self.pos_sent = -1e9  # when the view was last told where the robot is
         self.sent = 0          # how far through the song the laptop has sent arrows
         self.busy_until = 0.0  # still waiting for the last one until then
         self.wheels = None  # pad position from the robot
@@ -96,15 +105,20 @@ class Game:
 
     def press(self, now):
         self.say(f"  press at {self.where(now)}")
+        pos, source = self.position(now)
+        here = {"x": pos[0], "y": pos[1], "source": source, "arrow": arrow_at(*pos)} if pos else {}
         if self.began is None:
+            self.emit("press", idx=None, t=None, **here)
             return
         t = now - self.began
         for i, (arrow, due) in enumerate(SONG):
             if self.results[i] is None and abs(t - due * self.slow) <= WINDOW_S * self.slow:
                 wheel_arrow = arrow_at(*self.wheels) if self.wheels else None
                 self.pending = (now, i, wheel_arrow)  # judged SETTLE_S from now, in judge()
+                self.emit("press", idx=i, t=t, **here)
                 return
         self.say("  no arrow was due")
+        self.emit("press", idx=None, t=t, **here)
 
     def sensor_vote(self, since):
         """What the sensor readings since `since` say: (enough_readings, arrow).
@@ -136,8 +150,11 @@ class Game:
             self.results[i] = True
             late = pressed_at - self.began - due * self.slow
             self.say(f"PASS {NAMES[arrow]} ({late:+.2f} s, judged by {source})")
+            self.emit("result", idx=i, ok=True, late=late, source="sensors" if enough else "wheels")
         else:
             self.say(f"  wanted {NAMES[arrow]}; {source} say {NAMES.get(pressed, 'no arrow')}")
+            self.emit("wrong", idx=i, pressed=pressed, wheels=wheel_arrow,
+                      source="sensors" if enough else "wheels")
 
   #  def press(self, now):
   #      pos, _ = self.position(now)
@@ -156,27 +173,42 @@ class Game:
   #              return
   #      self.say("  no arrow was due")
 
+    def show_position(self, now):
+        """Tell the view where the robot is, about 12 times a second."""
+        pos, source = self.position(now)
+        if pos is None or now - self.pos_sent < 0.08:
+            return
+        self.pos_sent = now
+        self.emit("pos", x=pos[0], y=pos[1], source=source, arrow=arrow_at(*pos))
+
     def start(self, now):
         self.began = now
         self.results = [None] * len(SONG)
         self.announced = None
         self.pending = None
         self.sent, self.busy_until = 0, 0.0
+        self.target = None  # the last arrow sent
         self.say("Song started.")
+        wall = (time.time() - (time.monotonic() - now)) * 1000  # `now` as a wall-clock time, in ms
+        self.emit("song", began=wall, slow=self.slow, window=WINDOW_S * self.slow, lead=LEAD_S,
+                  song=[{"arrow": a, "due": d * self.slow} for a, d in SONG])
         self.tick(now)
 
     def next_command(self, now):
         """The arrow to send to the robot now, or None. It is sent early enough for the robot
         to get there on time, but never while it is still on its way to the one before."""
-        if not self.auto or self.began is None or now < self.busy_until:
+        if not self.auto or self.began is None or now < self.busy_until or self.pending:
             return None
         while self.sent < len(SONG) and self.results[self.sent] is not None:
             self.sent += 1  # too late for that one
         if self.sent == len(SONG):
             return None
         arrow, due = SONG[self.sent]
-        if now - self.began < due * self.slow - LEAD_S:
+        lead = REPEAT_LEAD_S if arrow == self.target else LEAD_S
+        if now - self.began < due * self.slow - lead:
             return None
+        self.target = arrow
+        self.emit("go", idx=self.sent, arrow=arrow)
         self.sent += 1
         self.busy_until = now + MOVE_LIMIT_S
         return arrow
@@ -185,6 +217,7 @@ class Game:
 
     def tick(self, now):
         """Mark missed arrows, announce the next one and give the score at the end."""
+        self.show_position(now)
         if self.began is None:
             self.pending = None 
             return
@@ -195,10 +228,12 @@ class Game:
             if i != waiting and self.results[i] is None and t > (due + WINDOW_S) * self.slow:
                 self.results[i] = False
                 self.say(f"NP   {NAMES[arrow]}")
+                self.emit("result", idx=i, ok=False)
         
         upcoming = next((i for i, result in enumerate(self.results) if result is None), None)
         if upcoming is None:
             self.say(f"Song over: {sum(self.results)}/{len(SONG)} passed.")
+            self.emit("end", passed=sum(self.results), total=len(SONG))
             self.began = None
         elif upcoming != self.announced:
             self.announced = upcoming
@@ -271,7 +306,17 @@ async def connect_bluetooth(name, events):
 async def run(args):
     loop = asyncio.get_running_loop()
     events = asyncio.Queue()
-    game = Game(args.slow, args.tag or f"tag{args.robot}", auto=not args.manual)
+    emit = None
+    if args.view:
+        try:
+            import view
+            viewer = view.Viewer()
+            print(f"View: {await viewer.serve()}")
+            viewer.open_browser()
+            emit = viewer.emit
+        except OSError as error:
+            print(f"No view ({error}); carrying on without it.")
+    game = Game(args.slow, args.tag or f"tag{args.robot}", auto=not args.manual, emit=emit)
     client = None
 
     if args.uwb:
@@ -317,6 +362,7 @@ async def run(args):
                     else:
                         if value == "S" and game.began is not None:
                             game.began = None
+                            game.emit("stop")
                             print("Song stopped.")
                         await send(value)
                 elif source == "robot":
@@ -348,6 +394,7 @@ def main():
                         help="anchor1's serial port")
     parser.add_argument("--slow", type=float, default=1.0, help="stretch the song")
     parser.add_argument("--manual", action="store_true", help="you drive during the song")
+    parser.add_argument("--view", action="store_true", help="show the song in the browser, DDR style")
     args = parser.parse_args()
     # select() rather than the Mac's default kqueue, which is unreliable with serial ports.
     loop = asyncio.SelectorEventLoop(selectors.SelectSelector())

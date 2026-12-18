@@ -1,0 +1,488 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>DDRobots</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  html, body { margin: 0; height: 100%; background: #05050d; overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+"use strict";
+// DDR / StepMania style view for main.py. Everything here is drawing; the game's events arrive
+// on /events (see view.py for what they are). Keys: + / - scroll speed, c arrow colours, f fullscreen.
+
+const W = 1280, H = 720;
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let scale = 1, offX = 0, offY = 0;
+function resize() {
+  const dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(innerWidth * dpr);
+  cv.height = Math.round(innerHeight * dpr);
+  scale = Math.min(cv.width / W, cv.height / H);
+  offX = (cv.width - W * scale) / 2;
+  offY = (cv.height - H * scale) / 2;
+}
+addEventListener("resize", resize);
+resize();
+
+// ---- layout -----------------------------------------------------------------------------
+const LANES = ["L", "D", "U", "R"];                       // left to right, as on a DDR screen
+const NAMES = { L: "LEFT", D: "DOWN", U: "UP", R: "RIGHT" };
+const ROT = { U: 0, R: Math.PI / 2, D: Math.PI, L: -Math.PI / 2 };
+const LANE_X0 = 440, LANE_W = 100, REC_Y = 150, FIELD_BOTTOM = 700, ARROW_R = 40;
+const laneX = a => LANE_X0 + LANES.indexOf(a) * LANE_W + LANE_W / 2;
+const PAD_X = 904, PAD_Y = 150, CELL = 112;               // the dance pad on the right
+const FONT = "'Avenir Next Condensed','Arial Narrow','Helvetica Neue',Arial,sans-serif";
+const MONO = "ui-monospace,Menlo,Consolas,monospace";
+
+// the classic DDR arrow: a head, a shaft, and a notch in the tail (pointing up)
+const ARROW = [[0, -1], [1, -0.02], [0.56, -0.02], [0.56, 0.94], [0, 0.58], [-0.56, 0.94], [-0.56, -0.02], [-1, -0.02]];
+
+const SKINS = [
+  { name: "classic", light: "#ff9a9a", mid: "#e0112b", dark: "#8c0016", glow: "#ff3b55" },
+  { name: "gold",    light: "#fff0a6", mid: "#f2b705", dark: "#a86f00", glow: "#ffc933" },
+  { name: "ice",     light: "#b8e6ff", mid: "#1e90ff", dark: "#0a3d8f", glow: "#4db2ff" },
+  { name: "lanes" },
+];
+const LANE_COLORS = {
+  L: { light: "#ffb8ee", mid: "#e83ec3", dark: "#80106a", glow: "#ff5ad8" },
+  D: { light: "#b8e6ff", mid: "#1e90ff", dark: "#0a3d8f", glow: "#4db2ff" },
+  U: { light: "#fff0a6", mid: "#f2b705", dark: "#a86f00", glow: "#ffc933" },
+  R: { light: "#c2ffbd", mid: "#25c93a", dark: "#0d6b1b", glow: "#59ff6e" },
+};
+const GREY = { light: "#9aa0ad", mid: "#5d6370", dark: "#2c303a", glow: "#000" };
+let skin = 0;
+const palette = a => SKINS[skin].name === "lanes" ? LANE_COLORS[a] : SKINS[skin];
+
+// ---- state ------------------------------------------------------------------------------
+const S = {
+  song: null,          // {began, slow, window, lead, frozen, notes: [{arrow, due, state, sent, pending}]}
+  pos: null, trail: [], presses: [], fx: [], padFx: [], flash: {}, log: [], judge: null,
+  combo: 0, maxCombo: 0, passed: 0, missed: 0, ended: null, stopped: false,
+  connected: false, speedMul: 1, baseSpeed: 120,
+};
+
+const songT = () => {
+  const s = S.song;
+  if (!s) return 0;
+  return s.frozen != null ? s.frozen : (Date.now() - s.began) / 1000;
+};
+const spd = () => S.baseSpeed * S.speedMul;                       // pixels per second of song
+const noteY = (due, t) => REC_Y + (due - t) * spd();              // notes rise from the bottom
+const fresh = () => S.pos && performance.now() - S.pos.at < 1500;
+const fmtTime = t => `${Math.floor(Math.max(0, t) / 60)}:${String(Math.floor(Math.max(0, t) % 60)).padStart(2, "0")}`;
+const fmtLate = l => `${l >= 0 ? "+" : "-"}${Math.abs(l).toFixed(2)} s ${l >= 0 ? "LATE" : "EARLY"}`;
+const target = () => S.song ? S.song.notes.findIndex(n => n.state === "wait") : -1;
+
+function startSong(e) {
+  S.song = { began: e.began, slow: e.slow, window: e.window, lead: e.lead, frozen: null,
+             notes: e.song.map(n => ({ arrow: n.arrow, due: n.due, state: "wait", sent: false, pending: false })) };
+  S.presses = []; S.fx = []; S.padFx = []; S.flash = {}; S.log = []; S.judge = null;
+  S.combo = S.maxCombo = S.passed = S.missed = 0;
+  S.ended = null; S.stopped = false;
+  // show about 2.2 arrow gaps at once, between 3 and 7 seconds of look-ahead
+  S.baseSpeed = (FIELD_BOTTOM - REC_Y) / Math.min(7, Math.max(3, 2.2 * e.slow));
+}
+
+function handle(e) {
+  const now = Date.now();
+  switch (e.type) {
+    case "song": return startSong(e);
+    case "pos":
+      S.pos = { x: e.x, y: e.y, source: e.source, arrow: e.arrow, at: performance.now() };
+      S.trail.push({ x: e.x, y: e.y, at: performance.now() });
+      if (S.trail.length > 16) S.trail.shift();
+      return;
+    case "go": {
+      const n = S.song && S.song.notes[e.idx];
+      if (n) n.sent = true;
+      return;
+    }
+    case "press":
+      if (!e.replay && e.x != null) S.padFx.push({ x: e.x, y: e.y, born: now });
+      if (S.song && e.idx != null && S.song.notes[e.idx]) S.song.notes[e.idx].pending = true;
+      if (e.t != null && e.arrow) S.presses.push({ t: e.t, arrow: e.arrow });
+      return;
+    case "result": {
+      const n = S.song && S.song.notes[e.idx];
+      if (!n) return;
+      n.pending = false;
+      if (e.ok) {
+        n.state = "pass"; S.passed++; S.combo++;
+        S.maxCombo = Math.max(S.maxCombo, S.combo);
+        if (!e.replay) {
+          S.fx.push({ arrow: n.arrow, born: now });
+          S.flash[n.arrow] = now;
+          S.judge = { text: "PASS", sub: fmtLate(e.late), note: `judged by ${e.source}`, color: "#7dff9b", born: now };
+        }
+      } else {
+        n.state = "miss"; S.missed++; S.combo = 0;
+        if (!e.replay) S.judge = { text: "MISS", sub: NAMES[n.arrow], color: "#ff4d6d", born: now };
+      }
+      S.log.unshift({ arrow: n.arrow, label: e.ok ? "PASS" : "MISS", ok: e.ok,
+                      note: e.ok ? `${e.late >= 0 ? "+" : "-"}${Math.abs(e.late).toFixed(2)}s ${e.source}` : "" });
+      S.log.length = Math.min(S.log.length, 6);
+      return;
+    }
+    case "wrong": {
+      const n = S.song && S.song.notes[e.idx];
+      if (n) n.pending = false;
+      const seen = a => a ? NAMES[a] : "no arrow";
+      const note = e.source === "sensors" && e.wheels !== e.pressed ? `wheels say ${seen(e.wheels)}` : "";
+      if (!e.replay) S.judge = { text: "WRONG", sub: `${e.source} say ${seen(e.pressed)}`, note, color: "#ffb020", born: now };
+      if (n) {
+        S.log.unshift({ arrow: n.arrow, label: "WRONG", ok: false, note: `${e.source}: ${seen(e.pressed)}` });
+        S.log.length = Math.min(S.log.length, 6);
+      }
+      return;
+    }
+    case "end": S.ended = { passed: e.passed, total: e.total, at: e.replay ? 0 : now }; return;
+    case "stop": if (S.song) S.song.frozen = songT(); S.stopped = true; return;
+  }
+}
+
+const es = new EventSource("/events");
+es.onopen = () => { S.connected = true; };
+es.onerror = () => { S.connected = false; };
+es.onmessage = m => handle(JSON.parse(m.data));
+
+addEventListener("keydown", k => {
+  if (k.key === "+" || k.key === "=") S.speedMul = Math.min(3, S.speedMul * 1.15);
+  else if (k.key === "-" || k.key === "_") S.speedMul = Math.max(0.4, S.speedMul / 1.15);
+  else if (k.key === "c") skin = (skin + 1) % SKINS.length;
+  else if (k.key === "f") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+});
+
+// ---- drawing helpers --------------------------------------------------------------------
+function rgba(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function text(s, x, y, size, color, align = "left", o = {}) {
+  ctx.font = `${o.italic === false ? "" : "italic "}${o.weight || 800} ${size}px ${o.mono ? MONO : FONT}`;
+  ctx.textAlign = align; ctx.textBaseline = "alphabetic";
+  if (o.glow) { ctx.shadowColor = o.glow; ctx.shadowBlur = o.blur || 16; }
+  ctx.fillStyle = color; ctx.fillText(s, x, y);
+  ctx.shadowBlur = 0;
+}
+function card(x, y, w, h) {
+  rr(x, y, w, h, 14);
+  ctx.fillStyle = "rgba(14, 14, 40, 0.78)"; ctx.fill();
+  ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255,255,255,0.13)"; ctx.stroke();
+}
+function arrowPath(r, k = 1) {
+  ctx.beginPath();
+  ARROW.forEach(([x, y], i) => i ? ctx.lineTo(x * r * k, y * r * k) : ctx.moveTo(x * r * k, y * r * k));
+  ctx.closePath();
+}
+function drawArrow(cx, cy, dir, r, pal, o = {}) {
+  ctx.save();
+  ctx.translate(cx, cy); ctx.rotate(ROT[dir]);
+  if (o.scale) ctx.scale(o.scale, o.scale);
+  ctx.globalAlpha *= o.alpha ?? 1;
+  arrowPath(r);
+  const g = ctx.createLinearGradient(0, -r, 0, r);
+  g.addColorStop(0, pal.light); g.addColorStop(0.55, pal.mid); g.addColorStop(1, pal.dark);
+  ctx.fillStyle = g;
+  if (o.glow) { ctx.shadowColor = o.glowColor || pal.glow; ctx.shadowBlur = o.glow; }
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineJoin = "round"; ctx.lineWidth = r * 0.14; ctx.strokeStyle = "#fff"; ctx.stroke();
+  arrowPath(r, 0.6);                                       // the bevel
+  ctx.fillStyle = "rgba(255,255,255,0.2)"; ctx.fill();
+  ctx.lineWidth = r * 0.05; ctx.strokeStyle = rgba(pal.dark.length === 7 ? pal.dark : "#000000", 0.55); ctx.stroke();
+  ctx.restore();
+}
+
+// ---- the playfield ----------------------------------------------------------------------
+function drawBackground() {
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#0d0d2b"); g.addColorStop(1, "#05050d");
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  let r = ctx.createRadialGradient(640, 120, 20, 640, 120, 520);
+  r.addColorStop(0, "rgba(255, 60, 140, 0.20)"); r.addColorStop(1, "rgba(255, 60, 140, 0)");
+  ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
+  r = ctx.createRadialGradient(1100, 620, 20, 1100, 620, 420);
+  r.addColorStop(0, "rgba(60, 200, 255, 0.14)"); r.addColorStop(1, "rgba(60, 200, 255, 0)");
+  ctx.fillStyle = r; ctx.fillRect(0, 0, W, H);
+}
+
+function drawField(t, ms) {
+  const top = REC_Y - 52, litArrow = fresh() ? S.pos.arrow : null;
+  // lanes
+  LANES.forEach((a, i) => {
+    const x0 = LANE_X0 + i * LANE_W;
+    ctx.fillStyle = "rgba(8, 8, 26, 0.80)"; ctx.fillRect(x0, top, LANE_W, FIELD_BOTTOM - top);
+    if (litArrow === a) {
+      const g = ctx.createLinearGradient(0, REC_Y, 0, REC_Y + 360);
+      g.addColorStop(0, rgba(palette(a).glow, 0.34)); g.addColorStop(1, rgba(palette(a).glow, 0));
+      ctx.fillStyle = g; ctx.fillRect(x0, top, LANE_W, 420);
+    }
+  });
+  ctx.strokeStyle = "rgba(255,255,255,0.16)"; ctx.lineWidth = 2;
+  for (let i = 0; i <= 4; i++) {
+    ctx.beginPath(); ctx.moveTo(LANE_X0 + i * LANE_W, top); ctx.lineTo(LANE_X0 + i * LANE_W, FIELD_BOTTOM); ctx.stroke();
+  }
+  if (!S.song) return;
+
+  // a line every second, a brighter one every five: it is what makes the scrolling readable
+  ctx.save(); ctx.beginPath(); ctx.rect(LANE_X0, top, 4 * LANE_W, FIELD_BOTTOM - top); ctx.clip();
+  for (let k = Math.ceil(t - (REC_Y - top) / spd()); noteY(k, t) < FIELD_BOTTOM; k++) {
+    ctx.strokeStyle = k % 5 === 0 ? "rgba(255,255,255,0.20)" : "rgba(255,255,255,0.06)";
+    ctx.lineWidth = k % 5 === 0 ? 2 : 1;
+    const y = noteY(k, t);
+    ctx.beginPath(); ctx.moveTo(LANE_X0, y); ctx.lineTo(LANE_X0 + 4 * LANE_W, y); ctx.stroke();
+  }
+  // how long the next arrow can be pressed: its due time plus and minus the window
+  const tg = target();
+  if (tg >= 0) {
+    const n = S.song.notes[tg], y1 = noteY(n.due - S.song.window, t), y2 = noteY(n.due + S.song.window, t);
+    ctx.fillStyle = rgba(palette(n.arrow).glow, 0.07);
+    ctx.fillRect(laneX(n.arrow) - LANE_W / 2, Math.min(y1, y2), LANE_W, Math.abs(y2 - y1));
+  }
+  ctx.restore();
+
+  // notes (clipped at the top of the lanes so they do not run over the progress bar)
+  ctx.save(); ctx.beginPath(); ctx.rect(LANE_X0 - 30, top, 4 * LANE_W + 60, H - top); ctx.clip();
+  S.song.notes.forEach(n => {
+    if (n.state === "pass") return;
+    const y = noteY(n.due, t);
+    if (y < -60 || y > FIELD_BOTTOM + 60) return;
+    if (n.state === "miss") { drawArrow(laneX(n.arrow), y, n.arrow, ARROW_R, GREY, { alpha: 0.5 }); return; }
+    const pulse = n.pending ? 18 + 14 * Math.sin(ms / 60) : n.sent ? 20 : 0;
+    drawArrow(laneX(n.arrow), y, n.arrow, ARROW_R, palette(n.arrow), { glow: pulse, glowColor: n.pending ? "#ffffff" : undefined });
+  });
+
+  // where the robot actually pressed, on the same scrolling time axis as the notes
+  S.presses = S.presses.filter(p => t - p.t < 6);
+  S.presses.forEach(p => {
+    const y = noteY(p.t, t);
+    ctx.globalAlpha = Math.max(0, 1 - (t - p.t) / 6);
+    rr(laneX(p.arrow) - 30, y - 4, 60, 8, 4);
+    ctx.fillStyle = "#5fe9ff"; ctx.shadowColor = "#5fe9ff"; ctx.shadowBlur = 14; ctx.fill();
+    ctx.shadowBlur = 0; ctx.globalAlpha = 1;
+  });
+  ctx.restore();
+}
+
+function drawReceptors(ms) {
+  const litArrow = fresh() ? S.pos.arrow : null;
+  LANES.forEach(a => {
+    const lit = litArrow === a, since = (ms - (S.flash[a] || 0)) / 1000, pop = since < 0.25 ? 1 - since / 0.25 : 0;
+    ctx.save(); ctx.translate(laneX(a), REC_Y); ctx.rotate(ROT[a]);
+    const k = 1 + 0.16 * pop + (lit ? 0.05 : 0);
+    ctx.scale(k, k);
+    arrowPath(ARROW_R);
+    ctx.fillStyle = lit || pop ? rgba(palette(a).glow, 0.5) : "rgba(255,255,255,0.05)"; ctx.fill();
+    ctx.lineJoin = "round"; ctx.lineWidth = 5;
+    ctx.strokeStyle = lit || pop ? "#ffffff" : "rgba(255,255,255,0.5)";
+    if (lit || pop) { ctx.shadowColor = palette(a).glow; ctx.shadowBlur = 26; }
+    ctx.stroke();
+    ctx.restore();
+  });
+  // hit bursts
+  S.fx = S.fx.filter(f => ms - f.born < 600);
+  S.fx.forEach(f => {
+    const age = (ms - f.born) / 600, pal = palette(f.arrow);
+    ctx.save(); ctx.globalAlpha = 1 - age;
+    ctx.beginPath(); ctx.arc(laneX(f.arrow), REC_Y, 36 + age * 90, 0, 7);
+    ctx.lineWidth = 9 * (1 - age); ctx.strokeStyle = pal.glow; ctx.shadowColor = pal.glow; ctx.shadowBlur = 24; ctx.stroke();
+    ctx.restore();
+    drawArrow(laneX(f.arrow), REC_Y, f.arrow, ARROW_R, { light: "#fff", mid: "#fff", dark: "#fff", glow: pal.glow },
+              { scale: 1 + age * 0.8, alpha: (1 - age) * 0.9, glow: 20 });
+  });
+}
+
+function drawJudgment(ms) {
+  const j = S.judge;
+  if (j) {
+    const age = (ms - j.born) / 1000;
+    if (age < 1.6) {
+      const pop = age < 0.12 ? 0.8 + age / 0.12 * 0.3 : 1.1 - Math.min(0.1, (age - 0.12) * 0.3);
+      ctx.save(); ctx.globalAlpha = age < 1.2 ? 1 : 1 - (age - 1.2) / 0.4;
+      ctx.translate(LANE_X0 + 2 * LANE_W, 360); ctx.scale(pop, pop);
+      text(j.text, 0, 0, 78, j.color, "center", { glow: j.color, blur: 28 });
+      text(j.sub, 0, 36, 28, "#ffffff", "center", { weight: 700 });
+      if (j.note) text(j.note, 0, 62, 19, "rgba(255,255,255,0.6)", "center", { weight: 600, italic: false });
+      ctx.restore();
+    }
+  }
+  if (S.combo >= 2) {
+    text(String(S.combo), LANE_X0 + 2 * LANE_W, 520, 84, "#ffffff", "center", { glow: "#ff5ad8", blur: 22 });
+    text("COMBO", LANE_X0 + 2 * LANE_W, 556, 30, "#ffd0f4", "center");
+  }
+}
+
+// ---- left panel -------------------------------------------------------------------------
+function drawLeft(t, ms) {
+  text("DDRobots", 40, 78, 54, "#ffffff", "left", { glow: "#ff3b7a", blur: 22 });
+  text(S.song ? `SLOW  x${S.song.slow}` : "WAITING FOR A SONG", 42, 108, 22, "#9fb0ff", "left", { weight: 700 });
+
+  const total = S.song ? S.song.notes.length : 0;
+  card(40, 140, 340, 128);
+  text("PASSED", 62, 176, 20, "#9fb0ff", "left", { weight: 700 });
+  text(String(S.passed), 62, 244, 74, "#7dff9b", "left", { glow: "#2bd96b", blur: 16 });
+  const nw = (() => { ctx.font = `italic 800 74px ${FONT}`; return ctx.measureText(String(S.passed)).width; })();
+  text(`/ ${total}`, 62 + nw + 14, 244, 36, "#ffffff", "left");
+  text(`MISSED  ${S.missed}`, 360, 176, 20, S.missed ? "#ff6b86" : "#6c7399", "right", { weight: 700 });
+
+  card(40, 284, 340, 104);
+  text("COMBO", 62, 320, 20, "#9fb0ff", "left", { weight: 700 });
+  text(String(S.combo), 62, 372, 54, "#ffffff", "left", { glow: "#ff5ad8", blur: 14 });
+  text(`BEST  ${S.maxCombo}`, 360, 320, 20, "#9fb0ff", "right", { weight: 700 });
+
+  // which position source the PASS depends on: the whole point of the sensors
+  card(40, 404, 340, 92);
+  const live = fresh(), src = live ? S.pos.source : null;
+  const col = src === "sensors" ? "#5dff8e" : src === "wheels" ? "#ffb020" : "#6c7399";
+  ctx.beginPath(); ctx.arc(70, 436, 8, 0, 7); ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = live ? 14 : 0; ctx.fill(); ctx.shadowBlur = 0;
+  text(src === "sensors" ? "SENSORS" : src === "wheels" ? "WHEELS ONLY" : "NO POSITION", 90, 444, 26, col, "left");
+  text(src === "wheels" ? "no distance sensor readings" : src === "sensors" ? "position from the UWB sensors" : "waiting for the robot",
+       62, 478, 18, "rgba(255,255,255,0.6)", "left", { weight: 600, italic: false });
+
+  // the next arrow due
+  card(40, 512, 340, 92);
+  const tg = target();
+  text("NEXT", 62, 548, 20, "#9fb0ff", "left", { weight: 700 });
+  if (tg >= 0) {
+    const n = S.song.notes[tg];
+    drawArrow(106, 574, n.arrow, 16, palette(n.arrow));
+    text(NAMES[n.arrow], 138, 590, 30, "#ffffff", "left");
+    const left = n.due - t;
+    text(left >= 0 ? `in ${left.toFixed(1)} s` : `${(-left).toFixed(1)} s over`, 360, 590, 26, left >= 0 ? "#ffffff" : "#ffb020", "right");
+  } else {
+    text(S.song ? "none left" : "-", 62, 590, 30, "#6c7399", "left");
+  }
+
+  // the line where the connection to main.py shows
+  ctx.beginPath(); ctx.arc(52, 690, 5, 0, 7); ctx.fillStyle = S.connected ? "#5dff8e" : "#ff4d6d"; ctx.fill();
+  text(S.connected ? "live" : "waiting for main.py...", 66, 695, 16, "rgba(255,255,255,0.55)", "left", { weight: 600, italic: false });
+  text("+ / -  speed     c  colours     f  fullscreen", 380, 695, 16, "rgba(255,255,255,0.35)", "right", { weight: 600, italic: false });
+}
+
+// ---- right panel: the pad and the robot -------------------------------------------------
+function drawPad(t, ms) {
+  const litArrow = fresh() ? S.pos.arrow : null, tg = target();
+  text("PAD", PAD_X, 128, 22, "#9fb0ff", "left", { weight: 700 });
+  const cells = { U: [1, 0], L: [0, 1], R: [2, 1], D: [1, 2] };
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    const x = PAD_X + c * CELL, y = PAD_Y + r * CELL;
+    rr(x + 4, y + 4, CELL - 8, CELL - 8, 10);
+    ctx.fillStyle = "rgba(14, 14, 40, 0.78)"; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = "rgba(255,255,255,0.10)"; ctx.stroke();
+  }
+  LANES.forEach(a => {
+    const [c, r] = cells[a], x = PAD_X + c * CELL, y = PAD_Y + r * CELL, pal = palette(a);
+    const lit = litArrow === a, isTarget = tg >= 0 && S.song.notes[tg].arrow === a;
+    rr(x + 4, y + 4, CELL - 8, CELL - 8, 10);
+    if (lit) { ctx.fillStyle = rgba(pal.glow, 0.5); ctx.fill(); }
+    ctx.lineWidth = lit ? 4 : isTarget ? 3 : 2;
+    ctx.strokeStyle = lit ? "#fff" : isTarget ? rgba(pal.glow, 0.55 + 0.45 * Math.sin(ms / 160)) : "rgba(255,255,255,0.18)";
+    if (lit) { ctx.shadowColor = pal.glow; ctx.shadowBlur = 22; }
+    ctx.stroke(); ctx.shadowBlur = 0;
+    ctx.save(); ctx.globalAlpha = lit ? 1 : 0.5;
+    drawArrow(x + CELL / 2, y + CELL / 2, a, 30, pal);
+    ctx.restore();
+  });
+
+  // presses: a ring where the robot stopped
+  S.padFx = S.padFx.filter(f => ms - f.born < 900);
+  S.padFx.forEach(f => {
+    const age = (ms - f.born) / 900;
+    ctx.beginPath(); ctx.arc(PAD_X + f.x * 3 * CELL, PAD_Y + (1 - f.y) * 3 * CELL, 12 + age * 46, 0, 7);
+    ctx.lineWidth = 5 * (1 - age); ctx.strokeStyle = `rgba(95, 233, 255, ${1 - age})`; ctx.stroke();
+  });
+
+  // the robot and its trail (clamped so a reading off the pad still shows at the edge)
+  const px = p => PAD_X + Math.max(-0.12, Math.min(1.12, p.x)) * 3 * CELL;
+  const py = p => PAD_Y + (1 - Math.max(-0.12, Math.min(1.12, p.y))) * 3 * CELL;
+  if (fresh()) {
+    S.trail.forEach((p, i) => {
+      ctx.beginPath(); ctx.arc(px(p), py(p), 3 + i * 0.25, 0, 7);
+      ctx.fillStyle = `rgba(255,255,255,${(i / S.trail.length) * 0.35})`; ctx.fill();
+    });
+    const col = S.pos.source === "sensors" ? "#5dff8e" : "#ffb020";
+    ctx.beginPath(); ctx.arc(px(S.pos), py(S.pos), 13, 0, 7);
+    ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 22; ctx.fill(); ctx.shadowBlur = 0;
+    ctx.lineWidth = 3; ctx.strokeStyle = "#fff"; ctx.stroke();
+    const off = S.pos.x < 0 || S.pos.x > 1 || S.pos.y < 0 || S.pos.y > 1;
+    text(`x ${S.pos.x.toFixed(2)}   y ${S.pos.y.toFixed(2)}${off ? "   off the pad" : ""}`, PAD_X, PAD_Y + 3 * CELL + 62, 20,
+         off ? "#ffb020" : "rgba(255,255,255,0.75)", "left", { mono: true, weight: 600, italic: false });
+  }
+
+  // the last few results
+  text("LAST PRESSES", PAD_X, 596, 20, "#9fb0ff", "left", { weight: 700 });
+  S.log.slice(0, 4).forEach((r, i) => {
+    const y = 624 + i * 24;
+    const col = r.ok ? "#7dff9b" : r.label === "WRONG" ? "#ffb020" : "#ff6b86";
+    text(NAMES[r.arrow], PAD_X, y, 18, "#ffffff", "left", { mono: true, weight: 700, italic: false });
+    text(r.label, PAD_X + 72, y, 18, col, "left", { mono: true, weight: 700, italic: false });
+    text(r.note, PAD_X + 140, y, 16, "rgba(255,255,255,0.65)", "left", { mono: true, weight: 600, italic: false });
+  });
+}
+
+// ---- header, idle and results -----------------------------------------------------------
+function drawProgress(t) {
+  const x = LANE_X0, w = 4 * LANE_W;
+  rr(x, 80, w, 8, 4); ctx.fillStyle = "rgba(255,255,255,0.12)"; ctx.fill();
+  if (!S.song) return;
+  const last = S.song.notes[S.song.notes.length - 1].due + S.song.window;
+  const k = Math.max(0, Math.min(1, t / last));
+  if (k > 0) { rr(x, 80, w * k, 8, 4); ctx.fillStyle = "#ff5ad8"; ctx.shadowColor = "#ff5ad8"; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowBlur = 0; }
+  text(fmtTime(t), x, 70, 20, "#ffffff", "left", { weight: 700 });
+  text(fmtTime(last), x + w, 70, 20, "#9fb0ff", "right", { weight: 700 });
+}
+
+function drawOverlays(t, ms) {
+  if (!S.connected) {
+    text("waiting for main.py...", 640, 420, 34, "rgba(255,255,255,0.5)", "center");
+  } else if (!S.song || S.stopped) {
+    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(ms / 350);
+    text(S.stopped ? "STOPPED  -  PRESS  g" : "PRESS  g  TO START", 640, 420, 40, "#ffffff", "center", { glow: "#ff5ad8", blur: 22 });
+    ctx.globalAlpha = 1;
+  }
+  if (S.ended && ms - S.ended.at > (S.ended.at ? 1400 : -1)) {
+    ctx.fillStyle = "rgba(3, 3, 12, 0.84)"; ctx.fillRect(0, 0, W, H);
+    const pct = S.ended.total ? S.ended.passed / S.ended.total : 0;
+    const rank = pct >= 1 ? "S" : pct >= 0.9 ? "A" : pct >= 0.75 ? "B" : pct >= 0.5 ? "C" : "D";
+    text("RESULTS", 640, 150, 40, "#9fb0ff", "center");
+    text(rank, 640, 330, 190, pct >= 0.75 ? "#ffd84d" : "#ff6b86", "center", { glow: pct >= 0.75 ? "#ffb400" : "#ff2d55", blur: 40 });
+    text(`${S.ended.passed} / ${S.ended.total}  PASSED`, 640, 420, 64, "#ffffff", "center");
+    text(`${Math.round(pct * 100)}%      BEST COMBO  ${S.maxCombo}`, 640, 478, 32, "#ffd0f4", "center");
+    ctx.globalAlpha = 0.55 + 0.45 * Math.sin(ms / 350);
+    text("PRESS  g  TO PLAY AGAIN", 640, 600, 30, "#ffffff", "center");
+    ctx.globalAlpha = 1;
+  }
+}
+
+function frame() {
+  requestAnimationFrame(frame);
+  const ms = Date.now(), t = songT();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = "#05050d"; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(scale, 0, 0, scale, offX, offY);
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip();
+  drawBackground();
+  drawField(t, ms);
+  drawReceptors(ms);
+  drawProgress(t);
+  drawJudgment(ms);
+  drawLeft(t, ms);
+  drawPad(t, ms);
+  drawOverlays(t, ms);
+  ctx.restore();
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

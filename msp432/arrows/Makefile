@@ -18,7 +18,7 @@ SIZE    = arm-none-eabi-size
 CPU     = -mcpu=cortex-m4 -mthumb -mfloat-abi=soft
 
 CFLAGS  = $(CPU) -Os -g -Wall -Wextra -ffunction-sections -fdata-sections \
-          -D__MSP432P401R__ -I$(DRIVE) -I$(VENDOR)/CMSIS -I$(VENDOR)/TI
+          -D__MSP432P401R__ $(EXTRA) -I$(DRIVE) -I$(VENDOR)/CMSIS -I$(VENDOR)/TI
 LDFLAGS = $(CPU) -T$(VENDOR)/msp432p401r.ld -nostartfiles \
           --specs=nano.specs --specs=nosys.specs \
           -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(APP).map -lm
